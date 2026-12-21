@@ -1,0 +1,754 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createTrackFromLocalFile,
+  fetchTrackLyrics,
+  loadStarterShelf,
+  searchCatalog,
+  type LyricsResult,
+  type MusicTrack,
+} from './services/musicApi';
+import { musicPlayer } from './audio/audioPlayer';
+import { TurntableStage } from './components/TurntableStage';
+import { LyricsSheet } from './components/LyricsSheet';
+import { MusicShelf } from './components/MusicShelf';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { BottomPlayerBar } from './components/BottomPlayerBar';
+import { WaxlineLogo } from './components/WaxlineLogo';
+import {
+  CloseIcon,
+  MenuIcon,
+  MoonIcon,
+  PipPopupIcon,
+  SearchIcon,
+  SunIcon,
+} from './components/Icons';
+import { floatingLyricsPip, pickLyricWindow } from './utils/floatingLyricsPip';
+
+export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [tracks, setTracks] = useState<MusicTrack[]>([]);
+  const [matchedArtistName, setMatchedArtistName] = useState<string | null>(null);
+  const [activeTrack, setActiveTrack] = useState<MusicTrack | null>(null);
+  const [shelfState, setShelfState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [shelfError, setShelfError] = useState<string | null>(null);
+  const [activeQueryLabel, setActiveQueryLabel] = useState('Featured Vinyl Crate');
+  const [searchInput, setSearchInput] = useState('');
+
+  const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
+  const [lyricsState, setLyricsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [lyricsError, setLyricsError] = useState<string | null>(null);
+  const [syncOffsetSec, setSyncOffsetSec] = useState(0);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(0);
+  const [rpm, setRpm] = useState<33 | 45>(33);
+  const [volume, setVolume] = useState(0.78);
+  const [isMuted, setIsMuted] = useState(false);
+  const [crackleEnabled, setCrackleEnabled] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pipOpen, setPipOpen] = useState(false);
+  const pipSupported = typeof window !== 'undefined' && floatingLyricsPip.isSupported();
+  const shortcutsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Keep a ref for auto-advancing cleanly when a full song ends
+  const nextTrackRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    return () => {
+      floatingLyricsPip.close();
+      musicPlayer.dispose();
+    };
+  }, []);
+
+  const loadLyricsForTrack = useCallback((track: MusicTrack, signal?: AbortSignal) => {
+    setLyricsState('loading');
+    setLyricsError(null);
+    fetchTrackLyrics(track, signal)
+      .then((res) => {
+        if (signal?.aborted) return;
+        setLyrics(res);
+        setSyncOffsetSec(res.suggestedOffsetSec);
+        setLyricsState('ready');
+      })
+      .catch((err) => {
+        if (signal?.aborted) return;
+        setLyricsError(err instanceof Error ? err.message : 'Unable to fetch lyrics.');
+        setLyricsState('error');
+      });
+  }, []);
+
+  const loadStarter = useCallback(() => {
+    const controller = new AbortController();
+    setShelfState('loading');
+    setShelfError(null);
+    setMatchedArtistName(null);
+    setActiveQueryLabel('Featured Vinyl Crate');
+    loadStarterShelf(controller.signal)
+      .then((res) => {
+        setTracks(res.tracks);
+        setMatchedArtistName(res.matchedArtistName);
+        setShelfState('ready');
+        if (res.tracks.length > 0) {
+          setActiveTrack((prev) => prev ?? res.tracks[0]);
+          setDurationSec((prev) => (prev > 0 ? prev : res.tracks[0].fullDurationSec));
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setShelfError(err instanceof Error ? err.message : 'Failed to load featured songs.');
+        setShelfState('error');
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const cancel = loadStarter();
+    return cancel;
+  }, [loadStarter]);
+
+  useEffect(() => {
+    if (!activeTrack) return;
+    const controller = new AbortController();
+    loadLyricsForTrack(activeTrack, controller.signal);
+    return () => controller.abort();
+  }, [activeTrack, loadLyricsForTrack]);
+
+  const startTrackAudio = useCallback(
+    async (track: MusicTrack) => {
+      setAudioError(null);
+      const ok = await musicPlayer.loadAndPlay(track.audioUrl, {
+        volume,
+        muted: isMuted,
+        crackle: crackleEnabled,
+        rpm,
+        onTimeUpdate: (sec, dur) => {
+          setCurrentTimeSec(sec);
+          if (dur > 0) setDurationSec(dur);
+        },
+        onEnded: () => {
+          setIsPlaying(false);
+          nextTrackRef.current();
+        },
+        onError: (msg) => {
+          setAudioError(msg);
+          setIsPlaying(false);
+        },
+      });
+      if (ok) setIsPlaying(true);
+    },
+    [crackleEnabled, isMuted, rpm, volume]
+  );
+
+  const handleNextTrack = useCallback(() => {
+    if (!activeTrack || tracks.length === 0) return;
+    const idx = tracks.findIndex((t) => t.id === activeTrack.id);
+    const next = tracks[(idx + 1) % tracks.length];
+    setActiveTrack(next);
+    setCurrentTimeSec(0);
+    setDurationSec(next.fullDurationSec);
+    void startTrackAudio(next);
+  }, [activeTrack, startTrackAudio, tracks]);
+
+  useEffect(() => {
+    nextTrackRef.current = handleNextTrack;
+  }, [handleNextTrack]);
+
+  const handlePrevTrack = useCallback(() => {
+    if (!activeTrack || tracks.length === 0) return;
+    const idx = tracks.findIndex((t) => t.id === activeTrack.id);
+    const prev = tracks[(idx - 1 + tracks.length) % tracks.length];
+    setActiveTrack(prev);
+    setCurrentTimeSec(0);
+    setDurationSec(prev.fullDurationSec);
+    void startTrackAudio(prev);
+  }, [activeTrack, startTrackAudio, tracks]);
+
+  const handleTogglePlay = useCallback(() => {
+    if (!activeTrack) return;
+    if (isPlaying) {
+      musicPlayer.pause();
+      setIsPlaying(false);
+    } else {
+      void startTrackAudio(activeTrack);
+    }
+  }, [activeTrack, isPlaying, startTrackAudio]);
+
+  const handleSelectTrack = useCallback(
+    (track: MusicTrack) => {
+      setActiveTrack(track);
+      setCurrentTimeSec(0);
+      setDurationSec(track.fullDurationSec);
+      void startTrackAudio(track);
+      document.getElementById('turntable')?.scrollIntoView({ behavior: 'smooth' });
+    },
+    [startTrackAudio]
+  );
+
+  const runSearch = useCallback(
+    async (query: string) => {
+      const clean = query.trim();
+      if (!clean) {
+        loadStarter();
+        return;
+      }
+      setShelfState('loading');
+      setShelfError(null);
+      setSavedOnly(false);
+      setActiveQueryLabel(`Results for "${clean}"`);
+      try {
+        const res = await searchCatalog(clean);
+        setTracks(res.tracks);
+        setMatchedArtistName(res.matchedArtistName);
+        if (res.matchedArtistName) {
+          setActiveQueryLabel(res.matchedArtistName);
+        }
+        setShelfState('ready');
+      } catch (err) {
+        setShelfError(err instanceof Error ? err.message : 'Search failed.');
+        setShelfState('error');
+      }
+    },
+    [loadStarter]
+  );
+
+  const scrollToShelf = useCallback((always = false) => {
+    const shelf = document.getElementById('record-shelf');
+    if (!shelf) return;
+    if (!always) {
+      const rect = shelf.getBoundingClientRect();
+      if (rect.top >= 0 && rect.top <= window.innerHeight * 0.45) return;
+    }
+    shelf.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    scrollToShelf(true);
+    void runSearch(searchInput);
+  };
+
+  const handleUploadLocalFiles = useCallback(
+    async (fileList: FileList) => {
+      const files = Array.from(fileList);
+      const audioFiles = files.filter(
+        (f) => f.type.startsWith('audio/') || /\.(mp3|flac|wav|ogg|m4a|aac)$/i.test(f.name)
+      );
+      const lrcFiles = files.filter((f) => /\.(lrc|txt)$/i.test(f.name));
+
+      if (audioFiles.length === 0 && lrcFiles.length > 0 && activeTrack) {
+        const lrcText = await lrcFiles[0].text();
+        const updated = { ...activeTrack, lrcText };
+        setActiveTrack(updated);
+        setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+        return;
+      }
+
+      if (audioFiles.length === 0) return;
+
+      const created: MusicTrack[] = [];
+      for (const audio of audioFiles) {
+        const base = audio.name.replace(/\.[^.]+$/, '').toLowerCase();
+        const matchedLrc =
+          lrcFiles.find((lf) => lf.name.replace(/\.[^.]+$/, '').toLowerCase() === base) ??
+          (audioFiles.length === 1 ? lrcFiles[0] : undefined);
+        created.push(await createTrackFromLocalFile(audio, matchedLrc));
+      }
+
+      setTracks((prev) => [...created, ...prev]);
+      setShelfState('ready');
+      setSavedOnly(false);
+      handleSelectTrack(created[0]);
+    },
+    [activeTrack, handleSelectTrack]
+  );
+
+  const handleUploadLrc = useCallback(
+    async (file: File) => {
+      if (!activeTrack) return;
+      const lrcText = await file.text();
+      const updated: MusicTrack = { ...activeTrack, lrcText };
+      setActiveTrack(updated);
+      setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    },
+    [activeTrack]
+  );
+
+  const handleToggleRpm = useCallback(() => {
+    const next: 33 | 45 = rpm === 33 ? 45 : 33;
+    setRpm(next);
+    musicPlayer.setRpm(next);
+  }, [rpm]);
+
+  const handleVolumeChange = useCallback((val: number) => {
+    setVolume(val);
+    const mutedNext = val === 0;
+    setIsMuted(mutedNext);
+    musicPlayer.setVolume(val, mutedNext);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      musicPlayer.setVolume(volume, next);
+      return next;
+    });
+  }, [volume]);
+
+  const handleToggleCrackle = useCallback(() => {
+    setCrackleEnabled((prev) => {
+      const next = !prev;
+      musicPlayer.setCrackle(next, isPlaying);
+      return next;
+    });
+  }, [isPlaying]);
+
+  const handleToggleSave = useCallback((trackId: string) => {
+    setSavedIds((prev) =>
+      prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]
+    );
+  }, []);
+
+  const buildPipState = useCallback(() => {
+    const mode =
+      lyricsState === 'loading'
+        ? 'loading'
+        : lyrics?.mode ?? 'none';
+    const win =
+      lyrics?.mode === 'synced'
+        ? pickLyricWindow(lyrics.lines, currentTimeSec + syncOffsetSec)
+        : { prevLine: '', activeLine: '', nextLine: '' };
+
+    return {
+      track: activeTrack,
+      isPlaying,
+      currentTimeSec,
+      durationSec,
+      prevLine: win.prevLine,
+      activeLine: win.activeLine,
+      nextLine: win.nextLine,
+      lyricsMode: mode,
+      theme,
+    } as const;
+  }, [activeTrack, currentTimeSec, durationSec, isPlaying, lyrics, lyricsState, syncOffsetSec, theme]);
+
+  useEffect(() => {
+    floatingLyricsPip.setCallbacks({
+      onTogglePlay: handleTogglePlay,
+      onPrevTrack: handlePrevTrack,
+      onNextTrack: handleNextTrack,
+      onClose: () => setPipOpen(false),
+    });
+  }, [handleNextTrack, handlePrevTrack, handleTogglePlay]);
+
+  useEffect(() => {
+    if (pipOpen) {
+      floatingLyricsPip.update(buildPipState());
+    }
+  }, [buildPipState, pipOpen]);
+
+  const handleTogglePip = useCallback(async () => {
+    if (pipOpen || floatingLyricsPip.isOpen()) {
+      floatingLyricsPip.close();
+      setPipOpen(false);
+      return;
+    }
+
+    const opened = await floatingLyricsPip.open(buildPipState(), {
+      onTogglePlay: handleTogglePlay,
+      onPrevTrack: handlePrevTrack,
+      onNextTrack: handleNextTrack,
+      onClose: () => setPipOpen(false),
+    });
+    setPipOpen(opened);
+  }, [buildPipState, handleNextTrack, handlePrevTrack, handleTogglePlay, pipOpen]);
+
+  // Sync Chrome Media Session for hardware keys and cross-tab playback controls
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !activeTrack) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: activeTrack.title,
+      artist: activeTrack.artist,
+      album: activeTrack.album,
+      artwork: [
+        { src: activeTrack.thumbnailUrl || activeTrack.artworkUrl, sizes: '150x150', type: 'image/jpeg' },
+        { src: activeTrack.artworkUrl, sizes: '500x500', type: 'image/jpeg' },
+      ],
+    });
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (!isPlaying) void startTrackAudio(activeTrack);
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (isPlaying) {
+        musicPlayer.pause();
+        setIsPlaying(false);
+      }
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', handlePrevTrack);
+    navigator.mediaSession.setActionHandler('nexttrack', handleNextTrack);
+  }, [activeTrack, handleNextTrack, handlePrevTrack, isPlaying, startTrackAudio]);
+
+  const handleCloseShortcuts = useCallback(() => {
+    setShortcutsOpen(false);
+    shortcutsTriggerRef.current?.focus();
+  }, []);
+
+  const handleCloseMobileMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+    menuTriggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (shortcutsOpen || mobileMenuOpen) {
+        if (e.key === 'Escape' && mobileMenuOpen) {
+          e.preventDefault();
+          handleCloseMobileMenu();
+        }
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrevTrack();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleNextTrack();
+      } else if (e.key.toLowerCase() === 'm') {
+        handleToggleMute();
+      } else if (e.key.toLowerCase() === 'c') {
+        handleToggleCrackle();
+      } else if (e.key.toLowerCase() === 't') {
+        setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleCloseMobileMenu,
+    handleNextTrack,
+    handlePrevTrack,
+    handleToggleCrackle,
+    handleToggleMute,
+    handleTogglePlay,
+    mobileMenuOpen,
+    shortcutsOpen,
+  ]);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      {/* Frosted Borderless Header (single glass element per R-10) */}
+      <header className="sticky top-0 z-40 bg-[var(--bg)]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:flex-nowrap sm:px-8">
+          <div className="flex items-center gap-6">
+            <a
+              href="#turntable"
+              aria-label="Waxline home"
+              className="inline-flex min-h-[44px] items-center rounded-xl transition hover:opacity-85"
+            >
+              <WaxlineLogo />
+            </a>
+
+            <nav aria-label="Primary" className="hidden items-center gap-5 lg:flex">
+              <a
+                href="#turntable"
+                className="py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
+              >
+                Listening Room
+              </a>
+              <a
+                href="#record-shelf"
+                className="py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
+              >
+                Record Crate
+              </a>
+            </nav>
+          </div>
+
+          {/* Tonal Pill Search Form (no underline dashes) */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="order-3 flex w-full items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1 sm:order-2 sm:w-auto sm:min-w-[290px] md:min-w-[360px]"
+          >
+            <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <label htmlFor="song-search" className="sr-only">
+              Search full songs or artists
+            </label>
+            <input
+              id="song-search"
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search full songs or artists..."
+              className="min-h-[38px] min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="min-h-[36px] rounded-full bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--surface-alt)]"
+            >
+              Search
+            </button>
+          </form>
+
+          <div className="order-2 flex items-center gap-2 sm:order-3">
+            {pipSupported && (
+              <button
+                type="button"
+                onClick={() => void handleTogglePip()}
+                aria-pressed={pipOpen}
+                aria-label={pipOpen ? 'Close floating lyrics pop-up' : 'Open floating lyrics pop-up'}
+                className={`inline-flex h-11 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition ${
+                  pipOpen
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
+                }`}
+              >
+                <PipPopupIcon className="h-4 w-4" />
+                <span className="hidden md:inline">{pipOpen ? 'Pop-up On' : 'Pop-up Lyrics'}</span>
+              </button>
+            )}
+
+            <button
+              ref={shortcutsTriggerRef}
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Open keyboard shortcuts"
+              className="hidden h-11 items-center rounded-xl bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)] sm:inline-flex"
+            >
+              Keys
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              aria-label={theme === 'light' ? 'Switch to night mode' : 'Switch to daylight mode'}
+              aria-pressed={theme === 'dark'}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
+            >
+              {theme === 'light' ? (
+                <>
+                  <MoonIcon className="h-4 w-4" />
+                  <span className="hidden sm:inline">Night</span>
+                </>
+              ) : (
+                <>
+                  <SunIcon className="h-4 w-4" />
+                  <span className="hidden sm:inline">Daylight</span>
+                </>
+              )}
+            </button>
+
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--text)] lg:hidden"
+            >
+              <MenuIcon className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+          className="fixed inset-0 z-50 bg-black/50 lg:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCloseMobileMenu();
+          }}
+        >
+          <div className="ml-auto flex h-full w-72 flex-col bg-[var(--bg)] p-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-4">
+              <WaxlineLogo size="sm" />
+              <button
+                type="button"
+                onClick={handleCloseMobileMenu}
+                aria-label="Close navigation menu"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--text)]"
+              >
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
+            <nav aria-label="Mobile primary" className="mt-2 flex flex-col gap-1.5">
+              <a
+                href="#turntable"
+                onClick={handleCloseMobileMenu}
+                className="min-h-[44px] rounded-xl bg-[var(--surface)]/60 px-4 py-3 text-base font-medium text-[var(--text)]"
+              >
+                Listening Room
+              </a>
+              <a
+                href="#record-shelf"
+                onClick={handleCloseMobileMenu}
+                className="min-h-[44px] rounded-xl bg-[var(--surface)]/60 px-4 py-3 text-base font-medium text-[var(--text)]"
+              >
+                Record Crate
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShortcutsOpen(true);
+                }}
+                className="mt-2 min-h-[44px] rounded-xl bg-[var(--surface)] px-4 py-2 text-left text-sm font-semibold text-[var(--text)]"
+              >
+                Keyboard shortcuts (?)
+              </button>
+            </nav>
+          </div>
+        </div>
+      )}
+
+      <main className="overflow-x-clip">
+        {/* Main Asymmetric Editorial Split: Turntable Deck (Left) + Real-Time Synced Lyrics (Right) */}
+        <section
+          id="turntable"
+          aria-label="Active vinyl turntable and live lyrics"
+          className="mx-auto max-w-6xl scroll-mt-[88px] px-5 py-8 sm:px-8 sm:py-12"
+        >
+          <div className="grid min-w-0 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
+            <div className="min-w-0 lg:col-span-5">
+              <TurntableStage
+                track={activeTrack}
+                isPlaying={isPlaying}
+                currentTimeSec={currentTimeSec}
+                durationSec={durationSec}
+                rpm={rpm}
+                volume={volume}
+                isMuted={isMuted}
+                crackleEnabled={crackleEnabled}
+                isSaved={activeTrack ? savedIds.includes(activeTrack.id) : false}
+                audioError={audioError}
+                onTogglePlay={handleTogglePlay}
+                onPrevTrack={handlePrevTrack}
+                onNextTrack={handleNextTrack}
+                onSeek={(sec) => {
+                  musicPlayer.seek(sec);
+                  setCurrentTimeSec(sec);
+                }}
+                onToggleRpm={handleToggleRpm}
+                onVolumeChange={handleVolumeChange}
+                onToggleMute={handleToggleMute}
+                onToggleCrackle={handleToggleCrackle}
+                onToggleSaved={() => activeTrack && handleToggleSave(activeTrack.id)}
+                onRetryAudio={() => activeTrack && void startTrackAudio(activeTrack)}
+              />
+            </div>
+
+            <div className="min-w-0 lg:col-span-7">
+              <LyricsSheet
+                track={activeTrack}
+                lyrics={lyrics}
+                lyricsState={lyricsState}
+                lyricsError={lyricsError}
+                currentTimeSec={currentTimeSec}
+                syncOffsetSec={syncOffsetSec}
+                pipSupported={pipSupported}
+                pipOpen={pipOpen}
+                onChangeOffset={setSyncOffsetSec}
+                onRetryLyrics={() => activeTrack && loadLyricsForTrack(activeTrack)}
+                onUploadLrc={handleUploadLrc}
+                onTogglePip={() => void handleTogglePip()}
+              />
+            </div>
+          </div>
+        </section>
+
+        <MusicShelf
+          tracks={tracks}
+          matchedArtistName={matchedArtistName}
+          activeTrackId={activeTrack?.id || null}
+          isPlaying={isPlaying}
+          savedIds={savedIds}
+          savedOnly={savedOnly}
+          shelfState={shelfState}
+          shelfError={shelfError}
+          activeQueryLabel={activeQueryLabel}
+          onSelectTrack={handleSelectTrack}
+          onToggleSave={handleToggleSave}
+          onToggleSavedOnly={() => setSavedOnly((v) => !v)}
+          onQuickSearch={(term) => {
+            setSearchInput(term);
+            void runSearch(term);
+          }}
+          onRetryShelf={() => void runSearch(searchInput)}
+          onResetFilters={() => {
+            setSearchInput('');
+            setSavedOnly(false);
+            loadStarter();
+          }}
+          onUploadLocalFiles={handleUploadLocalFiles}
+        />
+      </main>
+
+      <footer className="bg-[var(--surface)]/70 pb-24">
+        <div className="mx-auto flex max-w-6xl flex-col justify-between gap-3 px-5 py-8 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:px-8">
+          <p>
+            Waxline. Official online catalog, synced lyrics via LRCLIB, and floating Chrome lyrics pop-up.
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>Space: Play/Pause</span>
+            <span>Left/Right: Track</span>
+            <a href="#turntable" className="font-semibold text-[var(--text)] hover:text-[var(--accent)]">
+              Back to turntable
+            </a>
+          </div>
+        </div>
+      </footer>
+
+      <BottomPlayerBar
+        track={activeTrack}
+        isPlaying={isPlaying}
+        currentTimeSec={currentTimeSec}
+        durationSec={durationSec}
+        volume={volume}
+        isMuted={isMuted}
+        isSaved={activeTrack ? savedIds.includes(activeTrack.id) : false}
+        pipSupported={pipSupported}
+        pipOpen={pipOpen}
+        onTogglePlay={handleTogglePlay}
+        onPrevTrack={handlePrevTrack}
+        onNextTrack={handleNextTrack}
+        onSeek={(sec) => {
+          musicPlayer.seek(sec);
+          setCurrentTimeSec(sec);
+        }}
+        onVolumeChange={handleVolumeChange}
+        onToggleMute={handleToggleMute}
+        onToggleSaved={() => activeTrack && handleToggleSave(activeTrack.id)}
+        onTogglePip={() => void handleTogglePip()}
+      />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={handleCloseShortcuts} />
+    </div>
+  );
+}
+
+export default App;

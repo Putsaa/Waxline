@@ -1,0 +1,219 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg: #f8f4ec;
+  --surface: #efe9dd;
+  --surface-alt: #e4dccb;
+  --text: #171412;
+  --text-muted: #595046;
+  --accent: #b83b14;
+  --accent-ink: #faf6f0;
+  --deck-surface: #251c16;
+  --deck-ink: #f8f4ec;
+  --deck-muted: #d6cab8;
+  --hairline: #d6cbb9;
+  --hairline-strong: #786d61;
+  --vinyl-groove: #231f1b;
+  --vinyl-rim: #110f0d;
+  --shadow-disc: 0 26px 50px rgba(23, 20, 18, 0.34);
+  --shadow-sleeve: 0 20px 44px rgba(23, 20, 18, 0.24);
+  --shadow-card: 0 8px 24px rgba(23, 20, 18, 0.06);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #161412;
+  --surface: #211e1a;
+  --surface-alt: #2b2722;
+  --text: #f4efe6;
+  --text-muted: #bdb3a6;
+  --accent: #e86a3a;
+  --accent-ink: #161412;
+  --deck-surface: #120e0b;
+  --deck-ink: #f4efe6;
+  --deck-muted: #bdb3a6;
+  --hairline: #342f29;
+  --hairline-strong: #887d71;
+  --vinyl-groove: #24201c;
+  --vinyl-rim: #0b0a09;
+  --shadow-disc: 0 28px 58px rgba(0, 0, 0, 0.65);
+  --shadow-sleeve: 0 18px 42px rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 10px 26px rgba(0, 0, 0, 0.28);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-bottom: 96px;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: "Cormorant Garamond", Georgia, serif;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="range"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.vinyl-disc {
+  background:
+    radial-gradient(
+      circle at center,
+      transparent 0 22%,
+      rgba(255, 255, 255, 0.06) 22.5%,
+      transparent 23%,
+      transparent 29%,
+      rgba(255, 255, 255, 0.045) 29.5%,
+      transparent 30%,
+      transparent 38%,
+      rgba(255, 255, 255, 0.055) 38.5%,
+      transparent 39%,
+      transparent 48%,
+      rgba(255, 255, 255, 0.045) 48.5%,
+      transparent 49%,
+      transparent 59%,
+      rgba(255, 255, 255, 0.055) 59.5%,
+      transparent 60%,
+      transparent 70%,
+      rgba(255, 255, 255, 0.045) 70.5%,
+      transparent 71%,
+      transparent 82%,
+      rgba(255, 255, 255, 0.055) 82.5%,
+      transparent 83%
+    ),
+    conic-gradient(
+      from 40deg,
+      rgba(255, 255, 255, 0.14) 0deg,
+      transparent 34deg,
+      transparent 160deg,
+      rgba(255, 255, 255, 0.11) 195deg,
+      transparent 232deg,
+      transparent 360deg
+    ),
+    radial-gradient(circle at center, var(--vinyl-groove) 0%, var(--vinyl-rim) 100%);
+}
+
+.strobe-platter {
+  background: radial-gradient(circle at center, #181411 66%, #3f362e 68%, #201a16 72%, #4a3f34 100%);
+}
+
+@keyframes spin-platter {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.platter-spin {
+  animation: spin-platter var(--spin-duration, 1.8s) linear infinite;
+  animation-play-state: var(--spin-state, paused);
+}
+
+.lyrics-fade-mask {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 8%,
+    black 90%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 8%,
+    black 90%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .platter-spin {
+    animation: none !important;
+  }
+}
+
+input[type="range"].kissa-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 28px;
+}
+
+input[type="range"].kissa-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type="range"].kissa-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--deck-ink);
+  margin-top: -5.5px;
+}
+
+input[type="range"].kissa-range::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type="range"].kissa-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--deck-ink);
+}
