@@ -23,12 +23,26 @@ import {
   SunIcon,
 } from './components/Icons';
 import { floatingLyricsPip, pickLyricWindow } from './utils/floatingLyricsPip';
+import {
+  loadLastTrack,
+  loadPlaylists,
+  loadPrefs,
+  loadSavedTracks,
+  persistLastTrack,
+  persistPlaylists,
+  persistPrefs,
+  persistSavedTracks,
+  type UserPlaylist,
+} from './utils/userStorage';
 
 export function App() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const initialPrefs = loadPrefs();
+  const initialLastTrack = loadLastTrack();
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(initialPrefs.theme);
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [matchedArtistName, setMatchedArtistName] = useState<string | null>(null);
-  const [activeTrack, setActiveTrack] = useState<MusicTrack | null>(null);
+  const [activeTrack, setActiveTrack] = useState<MusicTrack | null>(initialLastTrack);
   const [shelfState, setShelfState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [shelfError, setShelfError] = useState<string | null>(null);
   const [activeQueryLabel, setActiveQueryLabel] = useState('Featured Vinyl Crate');
@@ -41,12 +55,14 @@ export function App() {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
-  const [durationSec, setDurationSec] = useState(0);
-  const [rpm, setRpm] = useState<33 | 45>(33);
-  const [volume, setVolume] = useState(0.78);
-  const [isMuted, setIsMuted] = useState(false);
-  const [crackleEnabled, setCrackleEnabled] = useState(false);
-  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [durationSec, setDurationSec] = useState(initialLastTrack?.fullDurationSec ?? 0);
+  const [rpm, setRpm] = useState<33 | 45>(initialPrefs.rpm);
+  const [volume, setVolume] = useState(initialPrefs.volume);
+  const [isMuted, setIsMuted] = useState(initialPrefs.isMuted);
+  const [crackleEnabled, setCrackleEnabled] = useState(initialPrefs.crackleEnabled);
+  const [savedTracks, setSavedTracks] = useState<MusicTrack[]>(loadSavedTracks);
+  const [playlists, setPlaylists] = useState<UserPlaylist[]>(loadPlaylists);
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
@@ -63,6 +79,22 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    persistPrefs({ theme, volume, isMuted, rpm, crackleEnabled });
+  }, [crackleEnabled, isMuted, rpm, theme, volume]);
+
+  useEffect(() => {
+    persistSavedTracks(savedTracks);
+  }, [savedTracks]);
+
+  useEffect(() => {
+    persistPlaylists(playlists);
+  }, [playlists]);
+
+  useEffect(() => {
+    persistLastTrack(activeTrack);
+  }, [activeTrack]);
 
   useEffect(() => {
     return () => {
@@ -150,29 +182,35 @@ export function App() {
     [crackleEnabled, isMuted, rpm, volume]
   );
 
+  const queueTracks = savedOnly
+    ? savedTracks
+    : activePlaylistId
+      ? playlists.find((p) => p.id === activePlaylistId)?.tracks || tracks
+      : tracks;
+
   const handleNextTrack = useCallback(() => {
-    if (!activeTrack || tracks.length === 0) return;
-    const idx = tracks.findIndex((t) => t.id === activeTrack.id);
-    const next = tracks[(idx + 1) % tracks.length];
+    if (!activeTrack || queueTracks.length === 0) return;
+    const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
+    const next = queueTracks[(idx + 1) % queueTracks.length];
     setActiveTrack(next);
     setCurrentTimeSec(0);
     setDurationSec(next.fullDurationSec);
     void startTrackAudio(next);
-  }, [activeTrack, startTrackAudio, tracks]);
+  }, [activeTrack, queueTracks, startTrackAudio]);
 
   useEffect(() => {
     nextTrackRef.current = handleNextTrack;
   }, [handleNextTrack]);
 
   const handlePrevTrack = useCallback(() => {
-    if (!activeTrack || tracks.length === 0) return;
-    const idx = tracks.findIndex((t) => t.id === activeTrack.id);
-    const prev = tracks[(idx - 1 + tracks.length) % tracks.length];
+    if (!activeTrack || queueTracks.length === 0) return;
+    const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
+    const prev = queueTracks[(idx - 1 + queueTracks.length) % queueTracks.length];
     setActiveTrack(prev);
     setCurrentTimeSec(0);
     setDurationSec(prev.fullDurationSec);
     void startTrackAudio(prev);
-  }, [activeTrack, startTrackAudio, tracks]);
+  }, [activeTrack, queueTracks, startTrackAudio]);
 
   const handleTogglePlay = useCallback(() => {
     if (!activeTrack) return;
@@ -205,6 +243,7 @@ export function App() {
       setShelfState('loading');
       setShelfError(null);
       setSavedOnly(false);
+      setActivePlaylistId(null);
       setActiveQueryLabel(`Results for "${clean}"`);
       try {
         const res = await searchCatalog(clean);
@@ -313,9 +352,44 @@ export function App() {
     });
   }, [isPlaying]);
 
-  const handleToggleSave = useCallback((trackId: string) => {
-    setSavedIds((prev) =>
-      prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]
+  const handleToggleSave = useCallback((track: MusicTrack) => {
+    setSavedTracks((prev) => {
+      const exists = prev.some((t) => t.id === track.id);
+      return exists ? prev.filter((t) => t.id !== track.id) : [track, ...prev];
+    });
+  }, []);
+
+  const handleCreatePlaylist = useCallback((name: string, initialTrack?: MusicTrack) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const newPlaylist: UserPlaylist = {
+      id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      tracks: initialTrack ? [initialTrack] : [],
+      createdAt: Date.now(),
+    };
+    setPlaylists((prev) => [newPlaylist, ...prev]);
+    if (!initialTrack) {
+      setSavedOnly(false);
+      setActivePlaylistId(newPlaylist.id);
+    }
+  }, []);
+
+  const handleDeletePlaylist = useCallback((playlistId: string) => {
+    setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+    setActivePlaylistId((prev) => (prev === playlistId ? null : prev));
+  }, []);
+
+  const handleToggleTrackInPlaylist = useCallback((playlistId: string, track: MusicTrack) => {
+    setPlaylists((prev) =>
+      prev.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        const exists = pl.tracks.some((t) => t.id === track.id);
+        return {
+          ...pl,
+          tracks: exists ? pl.tracks.filter((t) => t.id !== track.id) : [...pl.tracks, track],
+        };
+      })
     );
   }, []);
 
@@ -644,7 +718,7 @@ export function App() {
                 volume={volume}
                 isMuted={isMuted}
                 crackleEnabled={crackleEnabled}
-                isSaved={activeTrack ? savedIds.includes(activeTrack.id) : false}
+                isSaved={activeTrack ? savedTracks.some((t) => t.id === activeTrack.id) : false}
                 audioError={audioError}
                 onTogglePlay={handleTogglePlay}
                 onPrevTrack={handlePrevTrack}
@@ -657,7 +731,7 @@ export function App() {
                 onVolumeChange={handleVolumeChange}
                 onToggleMute={handleToggleMute}
                 onToggleCrackle={handleToggleCrackle}
-                onToggleSaved={() => activeTrack && handleToggleSave(activeTrack.id)}
+                onToggleSaved={() => activeTrack && handleToggleSave(activeTrack)}
                 onRetryAudio={() => activeTrack && void startTrackAudio(activeTrack)}
               />
             </div>
@@ -686,14 +760,26 @@ export function App() {
           matchedArtistName={matchedArtistName}
           activeTrackId={activeTrack?.id || null}
           isPlaying={isPlaying}
-          savedIds={savedIds}
+          savedTracks={savedTracks}
+          playlists={playlists}
+          activePlaylistId={activePlaylistId}
           savedOnly={savedOnly}
           shelfState={shelfState}
           shelfError={shelfError}
           activeQueryLabel={activeQueryLabel}
           onSelectTrack={handleSelectTrack}
           onToggleSave={handleToggleSave}
-          onToggleSavedOnly={() => setSavedOnly((v) => !v)}
+          onToggleSavedOnly={() => {
+            setSavedOnly((v) => !v);
+            setActivePlaylistId(null);
+          }}
+          onSelectPlaylist={(playlistId) => {
+            setActivePlaylistId(playlistId);
+            setSavedOnly(false);
+          }}
+          onCreatePlaylist={handleCreatePlaylist}
+          onDeletePlaylist={handleDeletePlaylist}
+          onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
           onQuickSearch={(term) => {
             setSearchInput(term);
             void runSearch(term);
@@ -702,6 +788,7 @@ export function App() {
           onResetFilters={() => {
             setSearchInput('');
             setSavedOnly(false);
+            setActivePlaylistId(null);
             loadStarter();
           }}
           onUploadLocalFiles={handleUploadLocalFiles}
@@ -730,7 +817,7 @@ export function App() {
         durationSec={durationSec}
         volume={volume}
         isMuted={isMuted}
-        isSaved={activeTrack ? savedIds.includes(activeTrack.id) : false}
+        isSaved={activeTrack ? savedTracks.some((t) => t.id === activeTrack.id) : false}
         pipSupported={pipSupported}
         pipOpen={pipOpen}
         onTogglePlay={handleTogglePlay}
@@ -742,7 +829,7 @@ export function App() {
         }}
         onVolumeChange={handleVolumeChange}
         onToggleMute={handleToggleMute}
-        onToggleSaved={() => activeTrack && handleToggleSave(activeTrack.id)}
+        onToggleSaved={() => activeTrack && handleToggleSave(activeTrack)}
         onTogglePip={() => void handleTogglePip()}
       />
 

@@ -1,3 +1,10 @@
+import {
+  readLyricsCache,
+  readSearchCache,
+  writeLyricsCache,
+  writeSearchCache,
+} from '../utils/userStorage';
+
 export type TrackSource = 'saavn' | 'audius' | 'itunes' | 'local';
 
 export interface MusicTrack {
@@ -693,6 +700,12 @@ export async function searchCatalog(
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
+  const persisted = readSearchCache(cacheKey);
+  if (persisted) {
+    searchCache.set(cacheKey, persisted);
+    return persisted;
+  }
+
   // Run exact official artist lookup, generic song search, and iTunes canonical artist titles in parallel
   const [resolvedArtist, songSearchRes, itunesArtist] = await Promise.all([
     resolveExactOfficialArtist(clean, signal),
@@ -781,6 +794,7 @@ export async function searchCatalog(
         matchedArtistName: resolvedArtist.name,
       };
       searchCache.set(cacheKey, result);
+      writeSearchCache(cacheKey, result);
       return result;
     }
   }
@@ -806,6 +820,7 @@ export async function searchCatalog(
         matchedArtistName: itunesArtist.canonicalName,
       };
       searchCache.set(cacheKey, result);
+      writeSearchCache(cacheKey, result);
       return result;
     }
   }
@@ -816,11 +831,14 @@ export async function searchCatalog(
   );
 
   if (cleanedSongs.length > 0) {
-    return {
+    const result: CatalogSearchResult = {
       tracks: cleanedSongs,
       albums: [],
       matchedArtistName: null,
     };
+    searchCache.set(cacheKey, result);
+    writeSearchCache(cacheKey, result);
+    return result;
   }
 
   // Only fall back to Audius / iTunes when the primary official catalog has zero matches
@@ -977,6 +995,11 @@ export async function fetchTrackLyrics(
     };
   }
 
+  const cachedLyrics = readLyricsCache(track.id);
+  if (cachedLyrics) {
+    return cachedLyrics;
+  }
+
   const cleanTitle = track.title
     .replace(/\s*\([^)]*\)/g, '')
     .replace(/\s*\[[^\]]*\]/g, '')
@@ -1012,22 +1035,26 @@ export async function fetchTrackLyrics(
       const firstVocal = lines[0].timeSec;
       const suggestedOffsetSec =
         !track.isFullTrack && firstVocal > 24 ? Math.max(0, Math.floor(firstVocal - 2)) : 0;
-      return {
+      const result: LyricsResult = {
         mode: 'synced',
         lines,
         plainText: raw.plainLyrics || lines.map((l) => l.text).join('\n'),
         suggestedOffsetSec,
       };
+      writeLyricsCache(track.id, result);
+      return result;
     }
   }
 
   if (raw?.plainLyrics) {
-    return {
+    const result: LyricsResult = {
       mode: 'plain',
       lines: [],
       plainText: raw.plainLyrics,
       suggestedOffsetSec: 0,
     };
+    writeLyricsCache(track.id, result);
+    return result;
   }
 
   return {

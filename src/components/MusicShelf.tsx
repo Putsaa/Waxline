@@ -1,22 +1,37 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { MusicTrack } from '../services/musicApi';
 import { QUICK_DISCOVERY } from '../services/musicApi';
-import { HeartIcon, UploadDiscIcon } from './Icons';
+import type { UserPlaylist } from '../utils/userStorage';
+import {
+  CheckIcon,
+  CloseIcon,
+  HeartIcon,
+  ListMusicIcon,
+  PlaylistPlusIcon,
+  TrashIcon,
+  UploadDiscIcon,
+} from './Icons';
 
 interface MusicShelfProps {
   tracks: MusicTrack[];
   matchedArtistName: string | null;
   activeTrackId: string | null;
   isPlaying: boolean;
-  savedIds: string[];
+  savedTracks: MusicTrack[];
+  playlists: UserPlaylist[];
+  activePlaylistId: string | null;
   savedOnly: boolean;
   shelfState: 'loading' | 'ready' | 'error';
   shelfError: string | null;
   activeQueryLabel: string;
   onSelectTrack: (track: MusicTrack) => void;
-  onToggleSave: (trackId: string) => void;
+  onToggleSave: (track: MusicTrack) => void;
   onToggleSavedOnly: () => void;
+  onSelectPlaylist: (playlistId: string | null) => void;
+  onCreatePlaylist: (name: string, initialTrack?: MusicTrack) => void;
+  onDeletePlaylist: (playlistId: string) => void;
+  onToggleTrackInPlaylist: (playlistId: string, track: MusicTrack) => void;
   onQuickSearch: (term: string) => void;
   onRetryShelf: () => void;
   onResetFilters: () => void;
@@ -35,7 +50,9 @@ export function MusicShelf({
   matchedArtistName,
   activeTrackId,
   isPlaying,
-  savedIds,
+  savedTracks,
+  playlists,
+  activePlaylistId,
   savedOnly,
   shelfState,
   shelfError,
@@ -43,6 +60,10 @@ export function MusicShelf({
   onSelectTrack,
   onToggleSave,
   onToggleSavedOnly,
+  onSelectPlaylist,
+  onCreatePlaylist,
+  onDeletePlaylist,
+  onToggleTrackInPlaylist,
   onQuickSearch,
   onRetryShelf,
   onResetFilters,
@@ -52,9 +73,67 @@ export function MusicShelf({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
+  const [quickPlaylistName, setQuickPlaylistName] = useState('');
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const activePlaylist = activePlaylistId
+    ? playlists.find((p) => p.id === activePlaylistId) || null
+    : null;
+  const isLibraryView = savedOnly || Boolean(activePlaylist);
+
   const visible = savedOnly
-    ? tracks.filter((t) => savedIds.includes(t.id))
-    : tracks;
+    ? savedTracks
+    : activePlaylist
+      ? activePlaylist.tracks
+      : tracks;
+
+  const savedIdSet = new Set(savedTracks.map((t) => t.id));
+
+  const displayEyebrow = savedOnly
+    ? 'Saved Library'
+    : activePlaylist
+      ? 'Playlist'
+      : matchedArtistName
+        ? 'Official Discography'
+        : 'Record Crate';
+
+  const displayHeading = savedOnly
+    ? 'Saved Tracks'
+    : activePlaylist
+      ? activePlaylist.name
+      : activeQueryLabel;
+
+  const displaySubtitle = savedOnly
+    ? `${savedTracks.length} saved track${savedTracks.length === 1 ? '' : 's'} stored locally on this device.`
+    : activePlaylist
+      ? `${activePlaylist.tracks.length} track${activePlaylist.tracks.length === 1 ? '' : 's'} in this playlist.`
+      : matchedArtistName
+        ? `Official releases and top tracks by ${matchedArtistName} with synced lyrics.`
+        : 'Stream official tracks online with real-time synced lyrics.';
+
+  useEffect(() => {
+    if (!menuTrackId) return;
+    const onOutside = (e: MouseEvent) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(e.target as Node)
+      ) {
+        setMenuTrackId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuTrackId(null);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuTrackId]);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -69,6 +148,23 @@ export function MusicShelf({
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       onUploadLocalFiles(e.dataTransfer.files);
     }
+  };
+
+  const submitNewPlaylist = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newPlaylistName.trim();
+    if (!clean) return;
+    onCreatePlaylist(clean);
+    setNewPlaylistName('');
+    setCreatingPlaylist(false);
+  };
+
+  const submitQuickPlaylist = (e: FormEvent, track: MusicTrack) => {
+    e.preventDefault();
+    const clean = quickPlaylistName.trim();
+    if (!clean) return;
+    onCreatePlaylist(clean, track);
+    setQuickPlaylistName('');
   };
 
   return (
@@ -86,7 +182,7 @@ export function MusicShelf({
       }`}
     >
       {/* Editorial Record Crate Header */}
-      <div className="mb-8 flex flex-col justify-between gap-6 rounded-3xl bg-[var(--surface)] p-5 sm:p-7 md:flex-row md:items-center">
+      <div className="mb-6 flex flex-col justify-between gap-6 rounded-3xl bg-[var(--surface)] p-5 sm:p-7 md:flex-row md:items-center">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <img
             src="/assets/vinyl-crate.jpg"
@@ -97,20 +193,27 @@ export function MusicShelf({
           />
           <div>
             <p className="text-xs font-semibold tracking-wider uppercase text-[var(--accent)]">
-              {matchedArtistName ? 'Official Discography' : 'Record Crate'}
+              {displayEyebrow}
             </p>
             <h2 id="shelf-heading" className="mt-1 text-3xl font-semibold text-[var(--text)] sm:text-4xl">
-              {activeQueryLabel}
+              {displayHeading}
             </h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              {matchedArtistName
-                ? `Official releases and top tracks by ${matchedArtistName} with synced lyrics.`
-                : 'Stream official tracks online with real-time synced lyrics.'}
-            </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{displaySubtitle}</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activePlaylist && (
+            <button
+              type="button"
+              onClick={() => onDeletePlaylist(activePlaylist.id)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
+            >
+              <TrashIcon className="h-3.5 w-3.5" />
+              <span>Delete playlist</span>
+            </button>
+          )}
+
           <input
             ref={fileInputRef}
             type="file"
@@ -131,38 +234,100 @@ export function MusicShelf({
         </div>
       </div>
 
-      {/* Genre & Artist Discovery Pills */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {QUICK_DISCOVERY.map((term) => (
-            <button
-              key={term}
-              type="button"
-              onClick={() => onQuickSearch(term)}
-              className="min-h-[40px] rounded-full bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
-            >
-              {term}
-            </button>
-          ))}
-        </div>
+      {/* Discovery Pills */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {QUICK_DISCOVERY.map((term) => (
+          <button
+            key={term}
+            type="button"
+            onClick={() => onQuickSearch(term)}
+            className="min-h-[38px] rounded-full bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
+          >
+            {term}
+          </button>
+        ))}
+      </div>
 
+      {/* Personal Library & Playlists Bar (persisted per device in localStorage) */}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={onToggleSavedOnly}
           aria-pressed={savedOnly}
-          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
             savedOnly
               ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
               : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
           }`}
         >
-          <HeartIcon filled={savedOnly} className="h-4 w-4" />
-          <span>Saved ({savedIds.length})</span>
+          <HeartIcon filled={savedOnly} className="h-3.5 w-3.5" />
+          <span>Saved ({savedTracks.length})</span>
         </button>
+
+        {playlists.map((pl) => {
+          const selected = activePlaylistId === pl.id && !savedOnly;
+          return (
+            <button
+              key={pl.id}
+              type="button"
+              onClick={() => onSelectPlaylist(selected ? null : pl.id)}
+              aria-pressed={selected}
+              className={`inline-flex min-h-[38px] max-w-[200px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+                selected
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
+              }`}
+            >
+              <ListMusicIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{pl.name}</span>
+              <span className="shrink-0 opacity-75 tabular-nums">({pl.tracks.length})</span>
+            </button>
+          );
+        })}
+
+        {creatingPlaylist ? (
+          <form onSubmit={submitNewPlaylist} className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newPlaylistName}
+              onChange={(e) => setNewPlaylistName(e.target.value)}
+              placeholder="Playlist name..."
+              autoFocus
+              maxLength={40}
+              className="min-h-[38px] w-40 rounded-full bg-[var(--surface)] px-3.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            />
+            <button
+              type="submit"
+              className="min-h-[38px] rounded-full bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)]"
+            >
+              Create
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingPlaylist(false);
+                setNewPlaylistName('');
+              }}
+              aria-label="Cancel new playlist"
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreatingPlaylist(true)}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--surface)]/65 px-3.5 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface)] hover:text-[var(--text)]"
+          >
+            <PlaylistPlusIcon className="h-3.5 w-3.5" />
+            <span>New playlist</span>
+          </button>
+        )}
       </div>
 
-      {/* Loading State */}
-      {shelfState === 'loading' && (
+      {/* Loading State (only for online crate/search, never blocks Saved/Playlist views) */}
+      {!isLibraryView && shelfState === 'loading' && (
         <div role="status" className="rounded-2xl bg-[var(--surface)]/70 p-8">
           <p className="text-base font-semibold text-[var(--text)]">
             Pulling records from the crate...
@@ -174,7 +339,7 @@ export function MusicShelf({
       )}
 
       {/* Error State */}
-      {shelfState === 'error' && (
+      {!isLibraryView && shelfState === 'error' && (
         <div role="alert" className="rounded-2xl bg-[var(--surface)] p-8">
           <p className="text-base font-semibold text-[var(--text)]">
             Could not load tracks right now.
@@ -193,17 +358,21 @@ export function MusicShelf({
       )}
 
       {/* Empty State */}
-      {shelfState === 'ready' && visible.length === 0 && (
+      {(isLibraryView || shelfState === 'ready') && visible.length === 0 && (
         <div className="rounded-2xl bg-[var(--surface)]/70 p-8">
           <p className="text-base font-semibold text-[var(--text)]">
             {savedOnly
-              ? 'No saved tracks in this view yet.'
-              : 'No songs matched that search.'}
+              ? 'No saved tracks yet.'
+              : activePlaylist
+                ? `"${activePlaylist.name}" is empty.`
+                : 'No songs matched that search.'}
           </p>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             {savedOnly
-              ? 'Save a track with the heart button, or switch off Saved to browse all results.'
-              : 'Try searching by official artist name or song title.'}
+              ? 'Tap the heart button on any song to save it permanently on this device.'
+              : activePlaylist
+                ? 'Tap the playlist icon on any song to add it here.'
+                : 'Try searching by official artist name or song title.'}
           </p>
           <button
             type="button"
@@ -216,18 +385,25 @@ export function MusicShelf({
       )}
 
       {/* Unboxed, Borderless Tonal Track Cards */}
-      {shelfState === 'ready' && visible.length > 0 && (
+      {(isLibraryView || shelfState === 'ready') && visible.length > 0 && (
         <ul className="grid min-w-0 gap-3 md:grid-cols-2">
           {visible.map((item, idx) => {
             const active = item.id === activeTrackId;
-            const saved = savedIds.includes(item.id);
+            const saved = savedIdSet.has(item.id);
+            const menuOpen = menuTrackId === item.id;
+            const inActivePlaylist = activePlaylist
+              ? activePlaylist.tracks.some((t) => t.id === item.id)
+              : false;
+
             return (
               <motion.li
                 key={item.id}
                 initial={prefersReduced ? false : { opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.22, delay: Math.min(idx * 0.02, 0.18) }}
-                className={`group flex min-w-0 items-center justify-between gap-2.5 rounded-2xl p-3 transition ${
+                className={`group relative flex min-w-0 items-center justify-between gap-2 rounded-2xl p-3 transition ${
+                  menuOpen ? 'z-30' : 'z-0'
+                } ${
                   active
                     ? 'bg-[var(--surface)] ring-2 ring-[var(--accent)]/60'
                     : 'bg-[var(--surface)]/55 hover:bg-[var(--surface)]'
@@ -237,7 +413,7 @@ export function MusicShelf({
                   type="button"
                   onClick={() => onSelectTrack(item)}
                   aria-current={active ? 'true' : undefined}
-                  className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <span className="relative h-14 w-14 shrink-0 sm:h-16 sm:w-16">
                     <span
@@ -281,20 +457,110 @@ export function MusicShelf({
                   </span>
                 </button>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="shrink-0 text-xs font-medium text-[var(--text-muted)] tabular-nums">
+                <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                  <span className="hidden shrink-0 pr-1 text-xs font-medium text-[var(--text-muted)] tabular-nums sm:inline">
                     {item.isFullTrack ? formatMinSec(item.fullDurationSec) : '30s'}
                   </span>
 
+                  {/* Add / Remove from Playlist Popover Trigger */}
+                  <div
+                    className="relative"
+                    ref={menuOpen ? menuContainerRef : undefined}
+                  >
+                    {activePlaylist && inActivePlaylist ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleTrackInPlaylist(activePlaylist.id, item)}
+                        aria-label={`Remove ${item.title} from ${activePlaylist.name}`}
+                        title={`Remove from ${activePlaylist.name}`}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-muted)] transition hover:bg-[var(--bg)]/70 hover:text-[var(--accent)]"
+                      >
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setMenuTrackId(menuOpen ? null : item.id)}
+                        aria-expanded={menuOpen}
+                        aria-label={`Add ${item.title} to playlist`}
+                        title="Add to playlist"
+                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                          menuOpen
+                            ? 'bg-[var(--bg)] text-[var(--accent)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg)]/70 hover:text-[var(--text)]'
+                        }`}
+                      >
+                        <PlaylistPlusIcon className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    {menuOpen && (
+                      <div
+                        role="menu"
+                        aria-label={`Playlists for ${item.title}`}
+                        className="absolute right-0 top-full z-40 mt-1.5 w-60 rounded-2xl bg-[var(--bg)] p-2 shadow-xl ring-1 ring-[var(--hairline)]"
+                      >
+                        <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Save to playlist
+                        </p>
+
+                        {playlists.length > 0 && (
+                          <div className="mb-1.5 max-h-40 space-y-1 overflow-y-auto">
+                            {playlists.map((pl) => {
+                              const included = pl.tracks.some((t) => t.id === item.id);
+                              return (
+                                <button
+                                  key={pl.id}
+                                  type="button"
+                                  role="menuitemcheckbox"
+                                  aria-checked={included}
+                                  onClick={() => onToggleTrackInPlaylist(pl.id, item)}
+                                  className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold transition ${
+                                    included
+                                      ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
+                                      : 'text-[var(--text)] hover:bg-[var(--surface)]'
+                                  }`}
+                                >
+                                  <span className="truncate">{pl.name}</span>
+                                  {included && <CheckIcon className="h-3.5 w-3.5 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <form
+                          onSubmit={(e) => submitQuickPlaylist(e, item)}
+                          className="flex items-center gap-1 pt-1"
+                        >
+                          <input
+                            type="text"
+                            value={quickPlaylistName}
+                            onChange={(e) => setQuickPlaylistName(e.target.value)}
+                            placeholder="New playlist..."
+                            maxLength={40}
+                            className="min-h-[34px] min-w-0 flex-1 rounded-lg bg-[var(--surface)] px-2.5 text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                          />
+                          <button
+                            type="submit"
+                            className="min-h-[34px] shrink-0 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-ink)]"
+                          >
+                            Add
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => onToggleSave(item.id)}
+                    onClick={() => onToggleSave(item)}
                     aria-pressed={saved}
                     aria-label={saved ? `Unsave ${item.title}` : `Save ${item.title}`}
-                    className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
                       saved
                         ? 'text-[var(--accent)]'
-                        : 'text-[var(--text-muted)] hover:bg-[var(--bg)]/60 hover:text-[var(--text)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg)]/70 hover:text-[var(--text)]'
                     }`}
                   >
                     <HeartIcon filled={saved} className="h-4 w-4" />
