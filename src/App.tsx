@@ -471,6 +471,12 @@ export function App() {
     });
     navigator.mediaSession.setActionHandler('previoustrack', handlePrevTrack);
     navigator.mediaSession.setActionHandler('nexttrack', handleNextTrack);
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number') {
+        musicPlayer.seek(details.seekTime);
+        setCurrentTimeSec(details.seekTime);
+      }
+    });
   }, [activeTrack, handleNextTrack, handlePrevTrack, isPlaying, startTrackAudio]);
 
   const handleCloseShortcuts = useCallback(() => {
