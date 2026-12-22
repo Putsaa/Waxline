@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { LyricsResult, MusicTrack } from '../services/musicApi';
 import { PipPopupIcon } from './Icons';
@@ -46,6 +46,7 @@ export function LyricsSheet({
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const lrcInputRef = useRef<HTMLInputElement | null>(null);
   const manualScrollUntilRef = useRef(0);
+  const [showSyncControls, setShowSyncControls] = useState(false);
 
   const effectiveTime = currentTimeSec + syncOffsetSec;
 
@@ -168,14 +169,14 @@ export function LyricsSheet({
                 onClick={onTogglePip}
                 aria-pressed={pipOpen}
                 title="Keep floating lyrics visible in corner across other Chrome tabs"
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
                   pipOpen
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--bg)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
                 }`}
               >
                 <PipPopupIcon className="h-4 w-4" />
-                <span>{pipOpen ? 'Pop-up On' : 'Float Lyrics'}</span>
+                <span>{pipOpen ? 'Pop-up On' : 'Float'}</span>
               </button>
             )}
 
@@ -192,63 +193,78 @@ export function LyricsSheet({
                 <button
                   type="button"
                   onClick={() => lrcInputRef.current?.click()}
-                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
+                  className="min-h-[38px] rounded-xl bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
                 >
-                  + Load .lrc
+                  + .lrc
                 </button>
               </>
             )}
 
             {lyrics?.mode === 'synced' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onChangeOffset(syncOffsetSec - 5)}
-                  aria-label="Shift lyrics 5 seconds earlier"
-                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-                >
-                  -5s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeOffset(syncOffsetSec - 1)}
-                  aria-label="Shift lyrics 1 second earlier"
-                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-                >
-                  -1s
-                </button>
-                <span className="px-2 text-xs font-semibold text-[var(--accent)] tabular-nums">
-                  {syncOffsetSec >= 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onChangeOffset(syncOffsetSec + 1)}
-                  aria-label="Shift lyrics 1 second later"
-                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-                >
-                  +1s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeOffset(syncOffsetSec + 5)}
-                  aria-label="Shift lyrics 5 seconds later"
-                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-                >
-                  +5s
-                </button>
-                {syncOffsetSec !== 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onChangeOffset(0)}
-                    className="min-h-[40px] rounded-xl bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
-                  >
-                    Reset
-                  </button>
-                )}
-              </>
+              <button
+                type="button"
+                onClick={() => setShowSyncControls((v) => !v)}
+                aria-expanded={showSyncControls}
+                className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold tabular-nums transition ${
+                  showSyncControls || syncOffsetSec !== 0
+                    ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
+                    : 'bg-[var(--bg)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
+                }`}
+              >
+                Sync {syncOffsetSec !== 0 ? (syncOffsetSec > 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`) : ''}
+              </button>
             )}
           </div>
         </div>
+
+        {lyrics?.mode === 'synced' && showSyncControls && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg)]/75 p-2">
+            <button
+              type="button"
+              onClick={() => onChangeOffset(syncOffsetSec - 5)}
+              aria-label="Shift lyrics 5 seconds earlier"
+              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+            >
+              -5s
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeOffset(syncOffsetSec - 1)}
+              aria-label="Shift lyrics 1 second earlier"
+              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+            >
+              -1s
+            </button>
+            <span className="px-2 text-xs font-semibold text-[var(--accent)] tabular-nums">
+              {syncOffsetSec >= 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeOffset(syncOffsetSec + 1)}
+              aria-label="Shift lyrics 1 second later"
+              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+            >
+              +1s
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeOffset(syncOffsetSec + 5)}
+              aria-label="Shift lyrics 5 seconds later"
+              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+            >
+              +5s
+            </button>
+            {syncOffsetSec !== 0 && (
+              <button
+                type="button"
+                onClick={() => onChangeOffset(0)}
+                className="min-h-[36px] rounded-lg px-2.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Lyrics Body Area */}
         <div
@@ -259,7 +275,7 @@ export function LyricsSheet({
           onTouchStart={() => {
             manualScrollUntilRef.current = Date.now() + 4000;
           }}
-          className="lyrics-fade-mask mt-1 h-[320px] overflow-y-auto pr-2 sm:h-[380px]"
+          className="lyrics-fade-mask mt-1 h-[400px] overflow-y-auto pr-2 sm:h-[380px]"
           aria-live="polite"
         >
           {lyricsState === 'loading' && (

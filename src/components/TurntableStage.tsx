@@ -349,113 +349,50 @@ export function TurntableStage({
           </div>
         </div>
 
-        {/* Primary Transport Row */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onPrevTrack}
-              disabled={!track}
-              aria-label="Previous track"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[var(--deck-ink)] transition hover:bg-white/20 disabled:opacity-45"
-            >
-              <PrevTrackIcon className="h-5 w-5" />
-            </button>
+        {/* Primary Transport Row (balanced 2-row grid for mobile) */}
+        <div className="mt-4 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onPrevTrack}
+                disabled={!track}
+                aria-label="Previous track"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[var(--deck-ink)] transition hover:bg-white/20 disabled:opacity-45"
+              >
+                <PrevTrackIcon className="h-5 w-5" />
+              </button>
 
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              disabled={!track}
-              aria-label={isPlaying ? 'Pause playback' : 'Play record'}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] transition hover:opacity-90 disabled:opacity-45"
-            >
-              {isPlaying ? (
-                <>
-                  <PauseIcon className="h-4 w-4" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <PlayIcon className="h-4 w-4" />
-                  <span>{track?.isFullTrack ? 'Play Track' : 'Play Preview'}</span>
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                disabled={!track}
+                aria-label={isPlaying ? 'Pause playback' : 'Play record'}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] transition hover:opacity-90 disabled:opacity-45"
+              >
+                {isPlaying ? (
+                  <>
+                    <PauseIcon className="h-4 w-4" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <PlayIcon className="h-4 w-4" />
+                    <span>{track?.isFullTrack ? 'Play Track' : 'Play Preview'}</span>
+                  </>
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={onNextTrack}
-              disabled={!track}
-              aria-label="Next track"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[var(--deck-ink)] transition hover:bg-white/20 disabled:opacity-45"
-            >
-              <NextTrackIcon className="h-5 w-5" />
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleShuffle}
-              aria-pressed={shuffle}
-              aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
-              title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition ${
-                shuffle
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
-              }`}
-            >
-              <ShuffleIcon className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onCycleRepeat}
-              aria-label={`Repeat mode: ${repeatMode}`}
-              title={
-                repeatMode === 'one'
-                  ? 'Repeat One'
-                  : repeatMode === 'all'
-                    ? 'Repeat All'
-                    : 'Repeat Off'
-              }
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition ${
-                repeatMode !== 'off'
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
-              }`}
-            >
-              <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleRpm}
-              aria-pressed={rpm === 45}
-              title={rpm === 45 ? 'Fast playback (1.12x)' : 'Normal playback speed (1.0x)'}
-              className={`min-h-[44px] rounded-xl px-3 text-xs font-semibold tabular-nums transition ${
-                rpm === 45
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
-              }`}
-            >
-              {rpm === 45 ? '45 RPM' : '33 1/3'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleCrackle}
-              aria-pressed={crackleEnabled}
-              title="Subtle vinyl surface crackle"
-              className={`min-h-[44px] rounded-xl px-3 text-xs font-semibold transition ${
-                crackleEnabled
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
-              }`}
-            >
-              Crackle {crackleEnabled ? 'On' : 'Off'}
-            </button>
+              <button
+                type="button"
+                onClick={onNextTrack}
+                disabled={!track}
+                aria-label="Next track"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[var(--deck-ink)] transition hover:bg-white/20 disabled:opacity-45"
+              >
+                <NextTrackIcon className="h-5 w-5" />
+              </button>
+            </div>
 
             <button
               type="button"
@@ -463,7 +400,7 @@ export function TurntableStage({
               disabled={!track}
               aria-pressed={isSaved}
               aria-label={isSaved ? 'Remove from saved tracks' : 'Save track'}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition disabled:opacity-45 ${
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-45 ${
                 isSaved
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
@@ -471,6 +408,75 @@ export function TurntableStage({
             >
               <HeartIcon filled={isSaved} className="h-5 w-5" />
             </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleShuffle}
+                aria-pressed={shuffle}
+                aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+                title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  shuffle
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+                }`}
+              >
+                <ShuffleIcon className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onCycleRepeat}
+                aria-label={`Repeat mode: ${repeatMode}`}
+                title={
+                  repeatMode === 'one'
+                    ? 'Repeat One'
+                    : repeatMode === 'all'
+                      ? 'Repeat All'
+                      : 'Repeat Off'
+                }
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  repeatMode !== 'off'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+                }`}
+              >
+                <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleRpm}
+                aria-pressed={rpm === 45}
+                title={rpm === 45 ? 'Fast playback (1.12x)' : 'Normal playback speed (1.0x)'}
+                className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold tabular-nums transition ${
+                  rpm === 45
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+                }`}
+              >
+                {rpm === 45 ? '45 RPM' : '33 1/3'}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleCrackle}
+                aria-pressed={crackleEnabled}
+                title="Subtle vinyl surface crackle"
+                className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold transition ${
+                  crackleEnabled
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+                }`}
+              >
+                Crackle {crackleEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
           </div>
         </div>
 

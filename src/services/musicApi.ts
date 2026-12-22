@@ -133,6 +133,10 @@ interface ITunesRawTrack {
 }
 
 interface LrcLibRaw {
+  trackName?: string;
+  artistName?: string;
+  albumName?: string;
+  duration?: number;
   syncedLyrics?: string | null;
   plainLyrics?: string | null;
 }
@@ -1040,28 +1044,96 @@ export async function fetchTrackLyrics(
     .replace(/\s*\[[^\]]*\]/g, '')
     .trim();
   const primaryArtist = track.artist.split(/[,&]/)[0].trim();
+  const targetTitleNorm = normalizeText(cleanTitle);
+  const trackArtistParts = splitArtistNames(track.artist);
+  const targetDuration = track.fullDurationSec > 0 ? Math.round(track.fullDurationSec) : 0;
+
+  const isSameRecording = (candidate: LrcLibRaw): boolean => {
+    if (!candidate.syncedLyrics && !candidate.plainLyrics) return false;
+    if (candidate.artistName) {
+      const candArtists = splitArtistNames(candidate.artistName);
+      const artistOverlap = candArtists.some(
+        (ca) => ca.length >= 2 && trackArtistParts.includes(ca)
+      );
+      if (!artistOverlap) return false;
+    }
+    if (candidate.trackName) {
+      const candTitleClean = candidate.trackName
+        .replace(/\s*\([^)]*\)/g, '')
+        .replace(/\s*\[[^\]]*\]/g, '')
+        .trim();
+      const candTitleNorm = normalizeText(candTitleClean);
+      if (candTitleNorm !== targetTitleNorm) return false;
+    }
+    if (targetDuration > 0 && typeof candidate.duration === 'number' && candidate.duration > 0) {
+      if (Math.abs(candidate.duration - targetDuration) > 20) return false;
+    }
+    return true;
+  };
+
+  const scoreLyricCandidate = (candidate: LrcLibRaw): number => {
+    if (!isSameRecording(candidate)) return -999;
+    let score = candidate.syncedLyrics ? 40 : 10;
+    const candTitleNorm = normalizeText(candidate.trackName || '');
+    if (candTitleNorm === normalizeText(track.title)) score += 25;
+    if (
+      candidate.albumName &&
+      normalizeText(candidate.albumName) === normalizeText(track.album)
+    ) {
+      score += 20;
+    }
+    if (targetDuration > 0 && typeof candidate.duration === 'number' && candidate.duration > 0) {
+      const diff = Math.abs(candidate.duration - targetDuration);
+      if (diff <= 3) score += 80;
+      else if (diff <= 7) score += 50;
+      else if (diff <= 14) score += 20;
+      else score -= 30;
+    }
+    // Avoid acoustic/live/remix lyrics when playing the studio track (and vice versa)
+    const lowerTrack = track.title.toLowerCase();
+    const lowerCand = (candidate.trackName || '').toLowerCase();
+    for (const tag of ['acoustic', 'live', 'remix', 'slowed', 'sped up', 'instrumental']) {
+      if (lowerCand.includes(tag) !== lowerTrack.includes(tag)) score -= 60;
+    }
+    return score;
+  };
 
   const tryDirect = async () => {
+    const durParam = targetDuration > 0 ? `&duration=${targetDuration}` : '';
     const url =
       `https://lrclib.net/api/get?artist_name=${encodeURIComponent(primaryArtist)}` +
       `&track_name=${encodeURIComponent(cleanTitle)}` +
-      `&album_name=${encodeURIComponent(track.album)}`;
-    return fetchJson<LrcLibRaw>(url, signal);
+      `&album_name=${encodeURIComponent(track.album)}${durParam}`;
+    const res = await fetchJson<LrcLibRaw>(url, signal);
+    return res && isSameRecording(res) ? res : null;
   };
 
-  const trySearch = async (query: string) => {
-    const url = `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`;
-    const list = await fetchJson<LrcLibRaw[]>(url, signal);
-    if (!Array.isArray(list)) return null;
-    return list.find((item) => Boolean(item.syncedLyrics)) || list[0] || null;
+  const trySearch = async () => {
+    const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(primaryArtist)}`;
+    let list = await fetchJson<LrcLibRaw[]>(url, signal);
+    if (!Array.isArray(list) || list.length === 0) {
+      const fallbackUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}`;
+      list = await fetchJson<LrcLibRaw[]>(fallbackUrl, signal);
+    }
+    if (!Array.isArray(list) || list.length === 0) return null;
+
+    const ranked = list
+      .map((item) => ({ item, score: scoreLyricCandidate(item) }))
+      .filter((x) => x.score >= 0)
+      .sort((a, b) => b.score - a.score);
+
+    return ranked[0]?.item || null;
   };
 
+  // Prefer exact duration + album match; never fall back to title-only search (prevents wrong song lyrics!)
   let raw = await tryDirect();
-  if (!raw || (!raw.syncedLyrics && !raw.plainLyrics)) {
-    raw = await trySearch(`${cleanTitle} ${primaryArtist}`);
-  }
-  if (!raw || (!raw.syncedLyrics && !raw.plainLyrics)) {
-    raw = await trySearch(cleanTitle);
+  if (!raw || !raw.syncedLyrics) {
+    const searched = await trySearch();
+    if (searched) {
+      if (!raw || (searched.syncedLyrics && !raw.syncedLyrics)) {
+        raw = searched;
+      }
+    }
   }
 
   if (raw?.syncedLyrics) {

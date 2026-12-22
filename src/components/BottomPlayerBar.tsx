@@ -136,11 +136,6 @@ export function BottomPlayerBar({
             </span>
             <span className="block truncate text-xs text-[var(--deck-muted)]">
               {track ? `${track.artist}` : 'Waxline'}
-              {track && (
-                <span className="ml-2 tabular-nums md:hidden">
-                  · {formatTime(currentTimeSec)} / {formatTime(effectiveDuration)}
-                </span>
-              )}
             </span>
           </span>
         </a>
@@ -214,6 +209,21 @@ export function BottomPlayerBar({
             }`}
           >
             <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleQueue}
+            aria-pressed={queueOpen}
+            aria-label="Open up next queue"
+            title="Up next queue"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition md:hidden ${
+              queueOpen
+                ? 'bg-white/15 text-[var(--accent)]'
+                : 'text-[var(--deck-muted)] hover:bg-white/10 hover:text-[var(--deck-ink)]'
+            }`}
+          >
+            <ListMusicIcon className="h-4 w-4" />
           </button>
 
           <span className="ml-2 hidden text-xs font-medium text-[var(--deck-muted)] tabular-nums md:inline">

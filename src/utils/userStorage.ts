@@ -26,7 +26,7 @@ const KEYS = {
   prefs: 'waxline_prefs_v1',
   recentSearches: 'waxline_recent_searches_v1',
   searchCache: 'waxline_search_cache_v1',
-  lyricsCache: 'waxline_lyrics_cache_v1',
+  lyricsCache: 'waxline_lyrics_cache_v2',
 } as const;
 
 const RECENT_SEARCH_MAX = 6;

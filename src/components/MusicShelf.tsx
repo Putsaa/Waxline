@@ -146,6 +146,19 @@ export function MusicShelf({
         : 'Stream official tracks online with real-time synced lyrics.';
 
   useEffect(() => {
+    if (!confirmDeleteId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmDeleteId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmDeleteId]);
+
+  const confirmDeletePlaylist = confirmDeleteId
+    ? playlists.find((p) => p.id === confirmDeleteId) || null
+    : null;
+
+  useEffect(() => {
     if (!menuTrackId) return;
     const onOutside = (e: MouseEvent) => {
       if (
@@ -350,37 +363,14 @@ export function MusicShelf({
                 <span>Rename</span>
               </button>
 
-              {confirmDeleteId === activePlaylist.id ? (
-                <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg)] px-2.5 py-1">
-                  <span className="text-xs font-medium text-[var(--text)]">Delete?</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDeletePlaylist(activePlaylist.id);
-                      setConfirmDeleteId(null);
-                    }}
-                    className="min-h-[32px] rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-ink)]"
-                  >
-                    Confirm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(null)}
-                    className="min-h-[32px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text-muted)]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteId(activePlaylist.id)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
-                >
-                  <TrashIcon className="h-3.5 w-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(activePlaylist.id)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
+              >
+                <TrashIcon className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
             </>
           )}
 
@@ -823,6 +813,68 @@ export function MusicShelf({
             );
           })}
         </ul>
+      )}
+
+      {/* Centered Confirmation Dialog for Playlist Deletion */}
+      {confirmDeletePlaylist && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-playlist-title"
+          aria-describedby="delete-playlist-desc"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmDeleteId(null);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)]">
+                <TrashIcon className="h-5 w-5" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                aria-label="Cancel delete"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--text)]"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+
+            <h3
+              id="delete-playlist-title"
+              className="mt-4 font-display text-2xl font-semibold text-[var(--text)]"
+            >
+              Delete &ldquo;{confirmDeletePlaylist.name}&rdquo;?
+            </h3>
+            <p id="delete-playlist-desc" className="mt-1.5 text-sm text-[var(--text-muted)]">
+              This removes the playlist ({confirmDeletePlaylist.tracks.length} track
+              {confirmDeletePlaylist.tracks.length === 1 ? '' : 's'}) from this device. Your Saved
+              library will not be affected.
+            </p>
+
+            <div className="mt-6 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="min-h-[44px] rounded-xl bg-[var(--surface)] text-sm font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeletePlaylist(confirmDeletePlaylist.id);
+                  setConfirmDeleteId(null);
+                }}
+                className="min-h-[44px] rounded-xl bg-[var(--accent)] text-sm font-semibold text-[var(--accent-ink)] transition hover:opacity-90"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );
