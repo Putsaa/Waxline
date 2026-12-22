@@ -227,6 +227,11 @@ const NOISE_WORDS = [
   'cover by',
   'originally performed by',
   'backing business',
+  'in the style of',
+  'performance track',
+  'demonstration vocals',
+  'made famous by',
+  'backing track',
   'dj ',
   'remix',
   'parody',
@@ -932,11 +937,11 @@ export async function searchCatalog(
     fetchArtistTopTitlesFromItunes(clean, signal).catch(() => null),
   ]);
 
-  // Title-first mode: e.g. "Tarot", "Nina", "Backburner", "Lover", "December"
+  // Title-first mode: e.g. "Dandelions", "Tarot", "Nina", "Backburner", "Lover", "Creep", "Yellow"
   // Prevents an obscure namesake band from hijacking searches for famous song titles.
   if (intent.mode === 'title' && intent.topTitleTracks.length > 0) {
     const resolvedFullFromItunes = await Promise.allSettled(
-      intent.topTitleTracks.slice(0, 6).map(async (itTrack) => {
+      intent.topTitleTracks.slice(0, 8).map(async (itTrack) => {
         const primaryArtist = itTrack.artist.split(/[,&]/)[0].trim();
         const full = await fetchExactOfficialTrack(primaryArtist, itTrack.title, signal);
         return full ?? itTrack;
@@ -954,7 +959,25 @@ export async function searchCatalog(
       return tNorm === qNorm || tNorm.includes(qNorm);
     });
 
-    const combined = deduplicateTracks([...primaryResults, ...matchingSaavnTitle]);
+    const isExactTitle = (t: MusicTrack) =>
+      normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')) === qNorm;
+
+    // Keep the top regional/global #1 hit right at #1 (e.g. Dandelions - Ruth B., Tarot - .Feast),
+    // then rank FULL-LENGTH exact-title matches (e.g. Tarot - Bad Bunny) ahead of obscure 30s previews!
+    const topPick = primaryResults[0] ? [primaryResults[0]] : [];
+    const rest = deduplicateTracks([...primaryResults.slice(1), ...matchingSaavnTitle]);
+    const exactFull = rest.filter((t) => isExactTitle(t) && t.isFullTrack);
+    const otherFull = rest.filter((t) => !isExactTitle(t) && t.isFullTrack);
+    const exactPreview = rest.filter((t) => isExactTitle(t) && !t.isFullTrack);
+    const otherPreview = rest.filter((t) => !isExactTitle(t) && !t.isFullTrack);
+
+    const combined = deduplicateTracks([
+      ...topPick,
+      ...exactFull,
+      ...otherFull,
+      ...exactPreview,
+      ...otherPreview,
+    ]);
     if (combined.length > 0) {
       const result: CatalogSearchResult = {
         tracks: combined,
