@@ -1,4 +1,4 @@
-const CACHE_NAME = 'waxline-shell-v22';
+const CACHE_NAME = 'waxline-shell-v23';
 const APP_SHELL = [
   '/',
   '/index.html',

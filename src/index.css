@@ -354,3 +354,53 @@ input[type="range"].kissa-range::-moz-range-thumb {
     animation: none !important;
   }
 }
+
+/* Warm analog vinyl loading animations & shimmer skeletons */
+@keyframes wax-eq-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wax-shimmer-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.wax-loader-spin {
+  animation: spin-platter 1.45s linear infinite;
+}
+
+.wax-eq-bar {
+  transform-origin: bottom;
+  animation: wax-eq-pulse 0.85s ease-in-out infinite;
+}
+
+.wax-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface) 25%,
+    var(--surface-alt) 50%,
+    var(--surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: wax-shimmer-sweep 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wax-loader-spin,
+  .wax-eq-bar,
+  .wax-shimmer {
+    animation: none !important;
+  }
+}

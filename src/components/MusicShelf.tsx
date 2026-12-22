@@ -18,6 +18,7 @@ import {
   TrashIcon,
   UploadDiscIcon,
 } from './Icons';
+import { CrateLoadingSkeleton } from './VinylLoader';
 
 interface MusicShelfProps {
   tracks: MusicTrack[];
@@ -547,16 +548,7 @@ export function MusicShelf({
       )}
 
       {/* Loading State (only for online crate/search, never blocks Saved/Playlist views) */}
-      {!isLibraryView && shelfState === 'loading' && (
-        <div role="status" className="rounded-2xl bg-[var(--surface)]/70 p-8">
-          <p className="text-base font-semibold text-[var(--text)]">
-            Pulling records from the crate...
-          </p>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Fetching official songs and high-res covers.
-          </p>
-        </div>
-      )}
+      {!isLibraryView && shelfState === 'loading' && <CrateLoadingSkeleton />}
 
       {/* Error State */}
       {!isLibraryView && shelfState === 'error' && (

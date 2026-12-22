@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { searchCatalog, type MusicTrack } from '../services/musicApi';
 import { CloseIcon, SearchIcon, ShuffleIcon } from './Icons';
+import { QueueLoadingSkeleton } from './VinylLoader';
 
 interface QueueDrawerProps {
   open: boolean;
@@ -484,9 +485,7 @@ export function QueueDrawer({
           )}
 
           {qNorm && searchingOnline && extraOnline.length === 0 && filteredQueue.length > 0 && (
-            <p className="py-3 text-center text-xs font-medium text-[var(--text-muted)]">
-              Loading full catalog...
-            </p>
+            <QueueLoadingSkeleton label="Loading full catalog..." compact />
           )}
 
           {qNorm && extraOnline.length > 0 && (
@@ -536,9 +535,13 @@ export function QueueDrawer({
           )}
 
           {qNorm && filteredQueue.length === 0 && extraOnline.length === 0 && (
-            <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-              {searchingOnline ? 'Searching catalog...' : 'No matching tracks found.'}
-            </p>
+            searchingOnline ? (
+              <QueueLoadingSkeleton label="Searching catalog..." />
+            ) : (
+              <p className="py-8 text-center text-sm text-[var(--text-muted)]">
+                No matching tracks found.
+              </p>
+            )
           )}
 
           {!qNorm && upcomingTracks.length === 0 && (

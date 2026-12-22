@@ -17,6 +17,7 @@ import { BottomPlayerBar } from './components/BottomPlayerBar';
 import { WaxlineLogo } from './components/WaxlineLogo';
 import { SplashScreen } from './components/SplashScreen';
 import { QueueDrawer } from './components/QueueDrawer';
+import { MiniVinylSpinner } from './components/VinylLoader';
 import {
   InstallAppModal,
   detectInstallEnvironment,
@@ -863,9 +864,17 @@ export function App() {
             />
             <button
               type="submit"
-              className="min-h-[36px] rounded-full bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--surface-alt)]"
+              disabled={shelfState === 'loading'}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--surface-alt)] disabled:opacity-80"
             >
-              Search
+              {shelfState === 'loading' ? (
+                <>
+                  <MiniVinylSpinner className="h-3.5 w-3.5" />
+                  <span>Finding</span>
+                </>
+              ) : (
+                'Search'
+              )}
             </button>
 
             {searchFocused &&
