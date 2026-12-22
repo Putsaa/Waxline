@@ -112,7 +112,15 @@ export function BottomPlayerBar({
         />
       </div>
 
-      <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 sm:px-8 md:grid-cols-[1fr_auto_1fr]">
+      {/* Mobile live elapsed / total timestamp row right above controls */}
+      {track && (
+        <div className="flex items-center justify-between px-4 pt-1 text-[10px] font-medium text-[var(--deck-muted)] tabular-nums md:hidden">
+          <span>{formatTime(currentTimeSec)}</span>
+          <span>{formatTime(effectiveDuration)}</span>
+        </div>
+      )}
+
+      <div className="mx-auto grid max-w-6xl grid-cols-[1fr_auto] items-center gap-3 px-4 py-2 sm:px-8 md:grid-cols-[1fr_auto_1fr] md:py-2.5">
         {/* Left: Mini Cover + Track Info */}
         <a
           href="#turntable"

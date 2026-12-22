@@ -201,68 +201,106 @@ export function LyricsSheet({
             )}
 
             {lyrics?.mode === 'synced' && (
-              <button
-                type="button"
-                onClick={() => setShowSyncControls((v) => !v)}
-                aria-expanded={showSyncControls}
-                className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold tabular-nums transition ${
-                  showSyncControls || syncOffsetSec !== 0
-                    ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
-                    : 'bg-[var(--bg)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
-                }`}
-              >
-                Sync {syncOffsetSec !== 0 ? (syncOffsetSec > 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`) : ''}
-              </button>
+              syncOffsetSec !== 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onChangeOffset(0)}
+                  title="Reset lyrics timing back to automatic sync (0s)"
+                  className="min-h-[38px] rounded-xl bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)] tabular-nums transition hover:opacity-90"
+                >
+                  Reset ({syncOffsetSec > 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowSyncControls((v) => !v)}
+                  aria-expanded={showSyncControls}
+                  className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold transition ${
+                    showSyncControls
+                      ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
+                      : 'bg-[var(--bg)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
+                  }`}
+                >
+                  Timing
+                </button>
+              )
             )}
           </div>
         </div>
 
-        {lyrics?.mode === 'synced' && showSyncControls && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--bg)]/75 p-2">
-            <button
-              type="button"
-              onClick={() => onChangeOffset(syncOffsetSec - 5)}
-              aria-label="Shift lyrics 5 seconds earlier"
-              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-            >
-              -5s
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeOffset(syncOffsetSec - 1)}
-              aria-label="Shift lyrics 1 second earlier"
-              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-            >
-              -1s
-            </button>
-            <span className="px-2 text-xs font-semibold text-[var(--accent)] tabular-nums">
-              {syncOffsetSec >= 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`}
+        {lyrics?.mode === 'synced' && syncOffsetSec !== 0 && (
+          <div
+            role="status"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--accent)]/12 px-3.5 py-2 text-xs text-[var(--text)]"
+          >
+            <span>
+              Lyrics shifted{' '}
+              <strong className="tabular-nums">
+                {syncOffsetSec > 0 ? `+${syncOffsetSec}s ahead` : `${syncOffsetSec}s behind`}
+              </strong>{' '}
+              of audio ({formatStamp(currentTimeSec)}).
             </span>
             <button
               type="button"
-              onClick={() => onChangeOffset(syncOffsetSec + 1)}
-              aria-label="Shift lyrics 1 second later"
-              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+              onClick={() => onChangeOffset(0)}
+              className="font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
             >
-              +1s
+              Reset to 0s
             </button>
-            <button
-              type="button"
-              onClick={() => onChangeOffset(syncOffsetSec + 5)}
-              aria-label="Shift lyrics 5 seconds later"
-              className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
-            >
-              +5s
-            </button>
-            {syncOffsetSec !== 0 && (
+          </div>
+        )}
+
+        {lyrics?.mode === 'synced' && (showSyncControls || syncOffsetSec !== 0) && (
+          <div className="mb-2 rounded-2xl bg-[var(--bg)]/75 p-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onChangeOffset(0)}
-                className="min-h-[36px] rounded-lg px-2.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--text)]"
+                onClick={() => onChangeOffset(syncOffsetSec - 5)}
+                aria-label="Shift lyrics 5 seconds behind"
+                className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
               >
-                Reset
+                -5s
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => onChangeOffset(syncOffsetSec - 1)}
+                aria-label="Shift lyrics 1 second behind"
+                className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+              >
+                -1s
+              </button>
+              <span className="px-2 text-xs font-semibold text-[var(--accent)] tabular-nums">
+                {syncOffsetSec > 0 ? `+${syncOffsetSec}s` : `${syncOffsetSec}s`}
+              </span>
+              <button
+                type="button"
+                onClick={() => onChangeOffset(syncOffsetSec + 1)}
+                aria-label="Shift lyrics 1 second ahead"
+                className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+              >
+                +1s
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeOffset(syncOffsetSec + 5)}
+                aria-label="Shift lyrics 5 seconds ahead"
+                className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] tabular-nums transition hover:bg-[var(--surface-alt)]"
+              >
+                +5s
+              </button>
+              {syncOffsetSec !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeOffset(0)}
+                  className="min-h-[36px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--surface-alt)]"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 px-1 text-[11px] text-[var(--text-muted)]">
+              Keep at <strong>0s</strong> for automatic sync. Only nudge if vocals sound early or late.
+            </p>
           </div>
         )}
 

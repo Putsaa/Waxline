@@ -211,6 +211,7 @@ export function App() {
   const loadLyricsForTrack = useCallback((track: MusicTrack, signal?: AbortSignal) => {
     setLyricsState('loading');
     setLyricsError(null);
+    setSyncOffsetSec(0);
     fetchTrackLyrics(track, signal)
       .then((res) => {
         if (signal?.aborted) return;
@@ -1324,6 +1325,7 @@ export function App() {
         }
         isPlaying={isPlaying}
         shuffle={shuffle}
+        onToggleShuffle={handleToggleShuffle}
         onSelectTrack={(track) => {
           handleSelectTrack(track);
           setQueueOpen(false);

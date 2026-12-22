@@ -822,12 +822,12 @@ export function MusicShelf({
           aria-modal="true"
           aria-labelledby="delete-playlist-title"
           aria-describedby="delete-playlist-desc"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+          className="wax-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmDeleteId(null);
           }}
         >
-          <div className="w-full max-w-sm rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
+          <div className="wax-sheet-up w-full max-w-sm rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)]">
                 <TrashIcon className="h-5 w-5" />

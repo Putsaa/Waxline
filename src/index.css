@@ -301,3 +301,39 @@ input[type="range"].kissa-range::-moz-range-thumb {
     stroke-dashoffset: 0 !important;
   }
 }
+
+/* Smooth slide-up bottom sheet & backdrop animations for mobile-first dialogs */
+@keyframes wax-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wax-sheet-up {
+  from {
+    opacity: 0.7;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wax-backdrop-in {
+  animation: wax-backdrop-in 0.2s ease-out both;
+}
+
+.wax-sheet-up {
+  animation: wax-sheet-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wax-backdrop-in,
+  .wax-sheet-up {
+    animation: none !important;
+  }
+}

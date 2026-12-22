@@ -907,9 +907,18 @@ export async function searchCatalog(
 }
 
 export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSearchResult> {
+  const starterCacheKey = '__waxline_starter_v2__';
+  const cached = readSearchCache(starterCacheKey);
+  if (cached && cached.tracks.length >= 12) {
+    // Lightly rotate artist order on each visit so the home crate feels fresh
+    const mixed = [...cached.tracks].sort(() => Math.random() - 0.5);
+    return { ...cached, tracks: mixed };
+  }
+
   const curated: { artist: string; title: string }[] = [
     { artist: 'Tulus', title: 'Hati-Hati di Jalan' },
     { artist: 'Chase Atlantic', title: 'Swim' },
+    { artist: 'Neck Deep', title: 'December' },
     { artist: 'Laufey', title: 'From The Start' },
     { artist: 'NIKI', title: 'Every Summertime' },
     { artist: 'Hindia', title: 'Evaluasi' },
@@ -918,6 +927,15 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
     { artist: 'Arctic Monkeys', title: 'I Wanna Be Yours' },
     { artist: 'Oasis', title: 'Wonderwall' },
     { artist: 'Nadhif Basalamah', title: 'Penjaga Hati' },
+    { artist: 'The Weeknd', title: 'Blinding Lights' },
+    { artist: 'Billie Eilish', title: 'BIRDS OF A FEATHER' },
+    { artist: 'Paramore', title: 'Still into You' },
+    { artist: 'My Chemical Romance', title: "I Don't Love You" },
+    { artist: 'Sheila On 7', title: 'Sephia' },
+    { artist: 'Bruno Mars', title: 'Just the Way You Are' },
+    { artist: 'SZA', title: 'Snooze' },
+    { artist: 'Coldplay', title: 'Yellow' },
+    { artist: 'Cigarettes After Sex', title: 'Apocalypse' },
   ];
 
   const batches = await Promise.allSettled(
@@ -928,9 +946,16 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
     .map((b) => (b.status === 'fulfilled' ? b.value : null))
     .filter((t): t is MusicTrack => Boolean(t));
 
-  const deduped = deduplicateTracks(collected);
+  // Keep max 1 song per primary artist on the home crate & mix artist order
+  const seenArtists = new Set<string>();
+  const diverse = deduplicateTracks(collected).filter((t) => {
+    const primary = normalizeText(t.artist.split(/[,&]/)[0] || t.artist);
+    if (seenArtists.has(primary)) return false;
+    seenArtists.add(primary);
+    return true;
+  });
 
-  if (deduped.length === 0) {
+  if (diverse.length === 0) {
     const fallback = await searchAudiusTracks('lofi jazz', 10, signal);
     if (fallback.length > 0) {
       return { tracks: fallback, albums: [], matchedArtistName: null };
@@ -938,10 +963,15 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
     throw new Error('Could not reach the online music catalog right now.');
   }
 
-  return {
-    tracks: deduped,
+  const result: CatalogSearchResult = {
+    tracks: diverse,
     albums: [],
     matchedArtistName: null,
+  };
+  writeSearchCache(starterCacheKey, result);
+  return {
+    ...result,
+    tracks: [...diverse].sort(() => Math.random() - 0.5),
   };
 }
 
