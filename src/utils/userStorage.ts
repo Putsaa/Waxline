@@ -7,12 +7,16 @@ export interface UserPlaylist {
   createdAt: number;
 }
 
+export type RepeatMode = 'off' | 'all' | 'one';
+
 export interface UserPreferences {
   theme: 'light' | 'dark';
   volume: number;
   isMuted: boolean;
   rpm: 33 | 45;
   crackleEnabled: boolean;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
 }
 
 const KEYS = {
@@ -35,6 +39,8 @@ const DEFAULT_PREFS: UserPreferences = {
   isMuted: false,
   rpm: 33,
   crackleEnabled: false,
+  shuffle: false,
+  repeatMode: 'all',
 };
 
 function safeGet<T>(key: string): T | null {
@@ -114,11 +120,66 @@ export function loadPrefs(): UserPreferences {
     isMuted: Boolean(data.isMuted),
     rpm: data.rpm === 45 ? 45 : 33,
     crackleEnabled: Boolean(data.crackleEnabled),
+    shuffle: Boolean(data.shuffle),
+    repeatMode:
+      data.repeatMode === 'off' || data.repeatMode === 'one' || data.repeatMode === 'all'
+        ? data.repeatMode
+        : DEFAULT_PREFS.repeatMode,
   };
 }
 
 export function persistPrefs(prefs: UserPreferences): void {
   safeSet(KEYS.prefs, prefs);
+}
+
+export interface WaxlineBackupPayload {
+  version: 1;
+  exportedAt: string;
+  savedTracks: MusicTrack[];
+  playlists: UserPlaylist[];
+}
+
+export function buildBackupJson(
+  savedTracks: MusicTrack[],
+  playlists: UserPlaylist[]
+): string {
+  const payload: WaxlineBackupPayload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    savedTracks: savedTracks.filter(isPersistableTrack),
+    playlists: playlists.map((p) => ({
+      ...p,
+      tracks: p.tracks.filter(isPersistableTrack),
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseBackupJson(rawText: string): WaxlineBackupPayload {
+  const parsed = JSON.parse(rawText) as Partial<WaxlineBackupPayload>;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid backup file format.');
+  }
+  const savedTracks = Array.isArray(parsed.savedTracks)
+    ? parsed.savedTracks.filter(isPersistableTrack)
+    : [];
+  const playlists = Array.isArray(parsed.playlists)
+    ? parsed.playlists
+        .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+        .map((p) => ({
+          ...p,
+          tracks: Array.isArray(p.tracks) ? p.tracks.filter(isPersistableTrack) : [],
+        }))
+    : [];
+  if (savedTracks.length === 0 && playlists.length === 0) {
+    throw new Error('No saved tracks or playlists found in this backup file.');
+  }
+  return {
+    version: 1,
+    exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+    savedTracks,
+    playlists,
+  };
 }
 
 interface CacheEntry<T> {

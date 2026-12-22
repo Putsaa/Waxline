@@ -13,6 +13,7 @@ interface LyricsSheetProps {
   pipSupported: boolean;
   pipOpen: boolean;
   onChangeOffset: (nextOffset: number) => void;
+  onSeek: (sec: number) => void;
   onRetryLyrics: () => void;
   onUploadLrc: (file: File) => void;
   onTogglePip: () => void;
@@ -35,6 +36,7 @@ export function LyricsSheet({
   pipSupported,
   pipOpen,
   onChangeOffset,
+  onSeek,
   onRetryLyrics,
   onUploadLrc,
   onTogglePip,
@@ -154,7 +156,7 @@ export function LyricsSheet({
             <h2 className="text-2xl font-semibold text-[var(--text)]">Live Lyrics</h2>
             <p className="text-xs text-[var(--text-muted)]">
               {lyrics?.mode === 'synced'
-                ? 'Tap any lyric line to align timestamps with audio.'
+                ? 'Tap any lyric line to jump playback to that moment.'
                 : 'Synced via LRCLIB or upload your own .lrc file.'}
             </p>
           </div>
@@ -299,7 +301,8 @@ export function LyricsSheet({
                     key={`${line.timeSec}-${idx}`}
                     ref={isCurrent ? activeLineRef : undefined}
                     type="button"
-                    onClick={() => onChangeOffset(Math.round(line.timeSec - currentTimeSec))}
+                    onClick={() => onSeek(Math.max(0, line.timeSec - syncOffsetSec))}
+                    title={`Jump to ${formatStamp(line.timeSec)}`}
                     className={`flex min-h-[44px] w-full items-baseline gap-4 rounded-xl px-3.5 py-2 text-left transition ${
                       isCurrent
                         ? 'bg-[var(--bg)] text-[var(--text)] shadow-xs'

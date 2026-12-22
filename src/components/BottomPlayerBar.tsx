@@ -1,4 +1,5 @@
 import type { MusicTrack } from '../services/musicApi';
+import type { RepeatMode } from '../utils/userStorage';
 import {
   HeartIcon,
   NextTrackIcon,
@@ -6,6 +7,8 @@ import {
   PipPopupIcon,
   PlayIcon,
   PrevTrackIcon,
+  RepeatIcon,
+  ShuffleIcon,
   SpeakerIcon,
 } from './Icons';
 
@@ -17,11 +20,15 @@ interface BottomPlayerBarProps {
   volume: number;
   isMuted: boolean;
   isSaved: boolean;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
   pipSupported: boolean;
   pipOpen: boolean;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
+  onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
   onSeek: (sec: number) => void;
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
@@ -44,11 +51,15 @@ export function BottomPlayerBar({
   volume,
   isMuted,
   isSaved,
+  shuffle,
+  repeatMode,
   pipSupported,
   pipOpen,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
+  onToggleShuffle,
+  onCycleRepeat,
   onSeek,
   onVolumeChange,
   onToggleMute,
@@ -129,8 +140,23 @@ export function BottomPlayerBar({
           </span>
         </a>
 
-        {/* Center: Prev / Play-Pause / Next + Time */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Center: Shuffle / Prev / Play-Pause / Next / Repeat + Time */}
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleShuffle}
+            aria-pressed={shuffle}
+            aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+            title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
+            className={`hidden h-10 w-10 items-center justify-center rounded-full transition sm:inline-flex ${
+              shuffle
+                ? 'bg-white/14 text-[var(--accent)]'
+                : 'text-[var(--deck-muted)] hover:bg-white/10 hover:text-[var(--deck-ink)]'
+            }`}
+          >
+            <ShuffleIcon className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={onPrevTrack}
@@ -163,6 +189,26 @@ export function BottomPlayerBar({
             className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--deck-ink)] transition hover:bg-white/12 disabled:opacity-40"
           >
             <NextTrackIcon className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onCycleRepeat}
+            aria-label={`Repeat mode: ${repeatMode}`}
+            title={
+              repeatMode === 'one'
+                ? 'Repeat One'
+                : repeatMode === 'all'
+                  ? 'Repeat All'
+                  : 'Repeat Off'
+            }
+            className={`hidden h-10 w-10 items-center justify-center rounded-full transition sm:inline-flex ${
+              repeatMode !== 'off'
+                ? 'bg-white/14 text-[var(--accent)]'
+                : 'text-[var(--deck-muted)] hover:bg-white/10 hover:text-[var(--deck-ink)]'
+            }`}
+          >
+            <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
           </button>
 
           <span className="ml-2 hidden text-xs font-medium text-[var(--deck-muted)] tabular-nums md:inline">

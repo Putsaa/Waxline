@@ -6,6 +6,8 @@ import type { UserPlaylist } from '../utils/userStorage';
 import {
   CheckIcon,
   CloseIcon,
+  DownloadIcon,
+  EditIcon,
   HeartIcon,
   ListMusicIcon,
   PlaylistPlusIcon,
@@ -25,13 +27,17 @@ interface MusicShelfProps {
   shelfState: 'loading' | 'ready' | 'error';
   shelfError: string | null;
   activeQueryLabel: string;
+  libraryNotice: { tone: 'ok' | 'error'; message: string } | null;
   onSelectTrack: (track: MusicTrack) => void;
   onToggleSave: (track: MusicTrack) => void;
   onToggleSavedOnly: () => void;
   onSelectPlaylist: (playlistId: string | null) => void;
   onCreatePlaylist: (name: string, initialTrack?: MusicTrack) => void;
+  onRenamePlaylist: (playlistId: string, newName: string) => void;
   onDeletePlaylist: (playlistId: string) => void;
   onToggleTrackInPlaylist: (playlistId: string, track: MusicTrack) => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
   onQuickSearch: (term: string) => void;
   onRetryShelf: () => void;
   onResetFilters: () => void;
@@ -57,13 +63,17 @@ export function MusicShelf({
   shelfState,
   shelfError,
   activeQueryLabel,
+  libraryNotice,
   onSelectTrack,
   onToggleSave,
   onToggleSavedOnly,
   onSelectPlaylist,
   onCreatePlaylist,
+  onRenamePlaylist,
   onDeletePlaylist,
   onToggleTrackInPlaylist,
+  onExportBackup,
+  onImportBackup,
   onQuickSearch,
   onRetryShelf,
   onResetFilters,
@@ -71,10 +81,14 @@ export function MusicShelf({
 }: MusicShelfProps) {
   const prefersReduced = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [renamingPlaylist, setRenamingPlaylist] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
   const [quickPlaylistName, setQuickPlaylistName] = useState('');
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -134,6 +148,26 @@ export function MusicShelf({
       document.removeEventListener('keydown', onKey);
     };
   }, [menuTrackId]);
+
+  useEffect(() => {
+    setRenamingPlaylist(false);
+    setConfirmDeleteId(null);
+  }, [activePlaylistId]);
+
+  const handleBackupChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) onImportBackup(file);
+    e.target.value = '';
+  };
+
+  const submitRename = (e: FormEvent) => {
+    e.preventDefault();
+    if (!activePlaylist) return;
+    const clean = renameValue.trim();
+    if (!clean) return;
+    onRenamePlaylist(activePlaylist.id, clean);
+    setRenamingPlaylist(false);
+  };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -195,24 +229,128 @@ export function MusicShelf({
             <p className="text-xs font-semibold tracking-wider uppercase text-[var(--accent)]">
               {displayEyebrow}
             </p>
-            <h2 id="shelf-heading" className="mt-1 text-3xl font-semibold text-[var(--text)] sm:text-4xl">
-              {displayHeading}
-            </h2>
+            {activePlaylist && renamingPlaylist ? (
+              <form onSubmit={submitRename} className="mt-1.5 flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  maxLength={40}
+                  autoFocus
+                  aria-label="New playlist name"
+                  className="min-h-[40px] w-48 rounded-xl bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[40px] rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)]"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRenamingPlaylist(false)}
+                  className="min-h-[40px] rounded-xl bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--text-muted)]"
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <h2 id="shelf-heading" className="mt-1 text-3xl font-semibold text-[var(--text)] sm:text-4xl">
+                {displayHeading}
+              </h2>
+            )}
             <p className="mt-1 text-xs text-[var(--text-muted)]">{displaySubtitle}</p>
+            {libraryNotice && (
+              <p
+                role={libraryNotice.tone === 'error' ? 'alert' : 'status'}
+                className={`mt-2 text-xs font-semibold ${
+                  libraryNotice.tone === 'error' ? 'text-[var(--accent)]' : 'text-[var(--text)]'
+                }`}
+              >
+                {libraryNotice.message}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activePlaylist && (
-            <button
-              type="button"
-              onClick={() => onDeletePlaylist(activePlaylist.id)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
-            >
-              <TrashIcon className="h-3.5 w-3.5" />
-              <span>Delete playlist</span>
-            </button>
+          {activePlaylist && !renamingPlaylist && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameValue(activePlaylist.name);
+                  setRenamingPlaylist(true);
+                  setConfirmDeleteId(null);
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+              >
+                <EditIcon className="h-3.5 w-3.5" />
+                <span>Rename</span>
+              </button>
+
+              {confirmDeleteId === activePlaylist.id ? (
+                <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg)] px-2.5 py-1">
+                  <span className="text-xs font-medium text-[var(--text)]">Delete?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeletePlaylist(activePlaylist.id);
+                      setConfirmDeleteId(null);
+                    }}
+                    className="min-h-[32px] rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-[var(--accent-ink)]"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="min-h-[32px] rounded-lg bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text-muted)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(activePlaylist.id)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--accent)]"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </>
           )}
+
+          <button
+            type="button"
+            onClick={onExportBackup}
+            disabled={savedTracks.length === 0 && playlists.length === 0}
+            title="Export saved tracks and playlists as JSON backup"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)] disabled:opacity-45"
+          >
+            <DownloadIcon className="h-3.5 w-3.5" />
+            <span>Export</span>
+          </button>
+
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleBackupChange}
+            className="sr-only"
+            aria-label="Import Waxline JSON backup"
+          />
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            title="Import saved tracks and playlists from JSON backup"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+          >
+            <UploadDiscIcon className="h-3.5 w-3.5" />
+            <span>Restore</span>
+          </button>
 
           <input
             ref={fileInputRef}
@@ -226,7 +364,7 @@ export function MusicShelf({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3.5 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--bg)] px-3 py-2 text-xs font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
           >
             <UploadDiscIcon className="h-3.5 w-3.5" />
             <span>Import audio</span>

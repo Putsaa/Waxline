@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MusicTrack } from '../services/musicApi';
+import type { RepeatMode } from '../utils/userStorage';
 import { musicPlayer } from '../audio/audioPlayer';
 import {
   HeartIcon,
@@ -8,6 +9,8 @@ import {
   PauseIcon,
   PlayIcon,
   PrevTrackIcon,
+  RepeatIcon,
+  ShuffleIcon,
   SpeakerIcon,
 } from './Icons';
 
@@ -21,10 +24,14 @@ interface TurntableStageProps {
   isMuted: boolean;
   crackleEnabled: boolean;
   isSaved: boolean;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
   audioError: string | null;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
+  onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
   onSeek: (sec: number) => void;
   onToggleRpm: () => void;
   onVolumeChange: (val: number) => void;
@@ -51,10 +58,14 @@ export function TurntableStage({
   isMuted,
   crackleEnabled,
   isSaved,
+  shuffle,
+  repeatMode,
   audioError,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
+  onToggleShuffle,
+  onCycleRepeat,
   onSeek,
   onToggleRpm,
   onVolumeChange,
@@ -382,11 +393,47 @@ export function TurntableStage({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleShuffle}
+              aria-pressed={shuffle}
+              aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+              title={shuffle ? 'Shuffle On' : 'Shuffle Off'}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                shuffle
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+              }`}
+            >
+              <ShuffleIcon className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onCycleRepeat}
+              aria-label={`Repeat mode: ${repeatMode}`}
+              title={
+                repeatMode === 'one'
+                  ? 'Repeat One'
+                  : repeatMode === 'all'
+                    ? 'Repeat All'
+                    : 'Repeat Off'
+              }
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                repeatMode !== 'off'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
+              }`}
+            >
+              <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
+            </button>
+
             <button
               type="button"
               onClick={onToggleRpm}
               aria-pressed={rpm === 45}
+              title={rpm === 45 ? 'Fast playback (1.12x)' : 'Normal playback speed (1.0x)'}
               className={`min-h-[44px] rounded-xl px-3 text-xs font-semibold tabular-nums transition ${
                 rpm === 45
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
@@ -400,6 +447,7 @@ export function TurntableStage({
               type="button"
               onClick={onToggleCrackle}
               aria-pressed={crackleEnabled}
+              title="Subtle vinyl surface crackle"
               className={`min-h-[44px] rounded-xl px-3 text-xs font-semibold transition ${
                 crackleEnabled
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'

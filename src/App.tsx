@@ -31,14 +31,17 @@ import {
 } from './components/Icons';
 import { floatingLyricsPip, pickLyricWindow } from './utils/floatingLyricsPip';
 import {
+  buildBackupJson,
   loadLastTrack,
   loadPlaylists,
   loadPrefs,
   loadSavedTracks,
+  parseBackupJson,
   persistLastTrack,
   persistPlaylists,
   persistPrefs,
   persistSavedTracks,
+  type RepeatMode,
   type UserPlaylist,
 } from './utils/userStorage';
 
@@ -67,10 +70,13 @@ export function App() {
   const [volume, setVolume] = useState(initialPrefs.volume);
   const [isMuted, setIsMuted] = useState(initialPrefs.isMuted);
   const [crackleEnabled, setCrackleEnabled] = useState(initialPrefs.crackleEnabled);
+  const [shuffle, setShuffle] = useState(initialPrefs.shuffle);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>(initialPrefs.repeatMode);
   const [savedTracks, setSavedTracks] = useState<MusicTrack[]>(loadSavedTracks);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>(loadPlaylists);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [libraryNotice, setLibraryNotice] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -85,15 +91,21 @@ export function App() {
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Keep a ref for auto-advancing cleanly when a full song ends
-  const nextTrackRef = useRef<() => void>(() => {});
+  const trackEndedRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
   useEffect(() => {
-    persistPrefs({ theme, volume, isMuted, rpm, crackleEnabled });
-  }, [crackleEnabled, isMuted, rpm, theme, volume]);
+    persistPrefs({ theme, volume, isMuted, rpm, crackleEnabled, shuffle, repeatMode });
+  }, [crackleEnabled, isMuted, repeatMode, rpm, shuffle, theme, volume]);
+
+  useEffect(() => {
+    if (!libraryNotice) return;
+    const t = window.setTimeout(() => setLibraryNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [libraryNotice]);
 
   useEffect(() => {
     persistSavedTracks(savedTracks);
@@ -216,7 +228,7 @@ export function App() {
         },
         onEnded: () => {
           setIsPlaying(false);
-          nextTrackRef.current();
+          trackEndedRef.current();
         },
         onError: (msg) => {
           setAudioError(msg);
@@ -237,16 +249,46 @@ export function App() {
   const handleNextTrack = useCallback(() => {
     if (!activeTrack || queueTracks.length === 0) return;
     const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
-    const next = queueTracks[(idx + 1) % queueTracks.length];
+    let nextIdx = (idx + 1) % queueTracks.length;
+    if (shuffle && queueTracks.length > 1) {
+      do {
+        nextIdx = Math.floor(Math.random() * queueTracks.length);
+      } while (nextIdx === idx);
+    }
+    const next = queueTracks[nextIdx];
     setActiveTrack(next);
     setCurrentTimeSec(0);
     setDurationSec(next.fullDurationSec);
     void startTrackAudio(next);
-  }, [activeTrack, queueTracks, startTrackAudio]);
+  }, [activeTrack, queueTracks, shuffle, startTrackAudio]);
+
+  const handleTrackEnded = useCallback(() => {
+    if (!activeTrack || queueTracks.length === 0) return;
+    if (repeatMode === 'one') {
+      musicPlayer.seek(0);
+      setCurrentTimeSec(0);
+      void startTrackAudio(activeTrack);
+      return;
+    }
+    const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
+    if (!shuffle && repeatMode === 'off' && idx === queueTracks.length - 1) {
+      setCurrentTimeSec(0);
+      return;
+    }
+    handleNextTrack();
+  }, [activeTrack, handleNextTrack, queueTracks, repeatMode, shuffle, startTrackAudio]);
 
   useEffect(() => {
-    nextTrackRef.current = handleNextTrack;
-  }, [handleNextTrack]);
+    trackEndedRef.current = handleTrackEnded;
+  }, [handleTrackEnded]);
+
+  const handleToggleShuffle = useCallback(() => {
+    setShuffle((prev) => !prev);
+  }, []);
+
+  const handleCycleRepeat = useCallback(() => {
+    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+  }, []);
 
   const handlePrevTrack = useCallback(() => {
     if (!activeTrack || queueTracks.length === 0) return;
@@ -274,7 +316,6 @@ export function App() {
       setCurrentTimeSec(0);
       setDurationSec(track.fullDurationSec);
       void startTrackAudio(track);
-      document.getElementById('turntable')?.scrollIntoView({ behavior: 'smooth' });
     },
     [startTrackAudio]
   );
@@ -421,9 +462,90 @@ export function App() {
     }
   }, []);
 
+  const handleRenamePlaylist = useCallback((playlistId: string, newName: string) => {
+    const clean = newName.trim();
+    if (!clean) return;
+    setPlaylists((prev) =>
+      prev.map((pl) => (pl.id === playlistId ? { ...pl, name: clean } : pl))
+    );
+    setLibraryNotice({ tone: 'ok', message: `Renamed playlist to "${clean}".` });
+  }, []);
+
   const handleDeletePlaylist = useCallback((playlistId: string) => {
     setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
     setActivePlaylistId((prev) => (prev === playlistId ? null : prev));
+    setLibraryNotice({ tone: 'ok', message: 'Playlist deleted.' });
+  }, []);
+
+  const handleExportBackup = useCallback(() => {
+    try {
+      const json = buildBackupJson(savedTracks, playlists);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `waxline-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setLibraryNotice({
+        tone: 'ok',
+        message: `Exported ${savedTracks.length} saved tracks and ${playlists.length} playlists.`,
+      });
+    } catch {
+      setLibraryNotice({ tone: 'error', message: 'Could not export backup file.' });
+    }
+  }, [playlists, savedTracks]);
+
+  const handleImportBackup = useCallback(async (file: File) => {
+    try {
+      const text = await file.text();
+      const backup = parseBackupJson(text);
+
+      setSavedTracks((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const merged = [...prev];
+        for (const t of backup.savedTracks) {
+          if (!seen.has(t.id)) {
+            seen.add(t.id);
+            merged.push(t);
+          }
+        }
+        return merged;
+      });
+
+      setPlaylists((prev) => {
+        const byId = new Map(prev.map((p) => [p.id, p]));
+        for (const incoming of backup.playlists) {
+          const existing = byId.get(incoming.id);
+          if (!existing) {
+            byId.set(incoming.id, incoming);
+          } else {
+            const seenTracks = new Set(existing.tracks.map((t) => t.id));
+            const mergedTracks = [...existing.tracks];
+            for (const t of incoming.tracks) {
+              if (!seenTracks.has(t.id)) {
+                seenTracks.add(t.id);
+                mergedTracks.push(t);
+              }
+            }
+            byId.set(incoming.id, { ...existing, tracks: mergedTracks });
+          }
+        }
+        return Array.from(byId.values());
+      });
+
+      setLibraryNotice({
+        tone: 'ok',
+        message: `Restored ${backup.savedTracks.length} saved tracks and ${backup.playlists.length} playlists.`,
+      });
+    } catch (err) {
+      setLibraryNotice({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not read backup file.',
+      });
+    }
   }, []);
 
   const handleToggleTrackInPlaylist = useCallback((playlistId: string, track: MusicTrack) => {
@@ -600,13 +722,13 @@ export function App() {
             <nav aria-label="Primary" className="hidden items-center gap-5 lg:flex">
               <a
                 href="#turntable"
-                className="py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
+                className="whitespace-nowrap py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
               >
                 Listening Room
               </a>
               <a
                 href="#record-shelf"
-                className="py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
+                className="whitespace-nowrap py-2 text-sm font-medium text-[var(--text-muted)] transition hover:text-[var(--text)]"
               >
                 Record Crate
               </a>
@@ -616,7 +738,7 @@ export function App() {
           {/* Tonal Pill Search Form (no underline dashes) */}
           <form
             onSubmit={handleSearchSubmit}
-            className="order-3 flex w-full items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1 sm:order-2 sm:w-auto sm:min-w-[290px] md:min-w-[360px]"
+            className="order-3 flex w-full items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1 sm:order-2 sm:w-auto sm:min-w-[240px] lg:min-w-[280px] xl:min-w-[320px]"
           >
             <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
             <label htmlFor="song-search" className="sr-only">
@@ -658,14 +780,14 @@ export function App() {
                 onClick={() => void handleTogglePip()}
                 aria-pressed={pipOpen}
                 aria-label={pipOpen ? 'Close floating lyrics pop-up' : 'Open floating lyrics pop-up'}
-                className={`inline-flex h-11 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition ${
+                className={`inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition ${
                   pipOpen
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-alt)]'
                 }`}
               >
-                <PipPopupIcon className="h-4 w-4" />
-                <span className="hidden md:inline">{pipOpen ? 'Pop-up On' : 'Pop-up Lyrics'}</span>
+                <PipPopupIcon className="h-4 w-4 shrink-0" />
+                <span className="hidden xl:inline">{pipOpen ? 'Pop-up On' : 'Pop-up Lyrics'}</span>
               </button>
             )}
 
@@ -798,10 +920,14 @@ export function App() {
                 isMuted={isMuted}
                 crackleEnabled={crackleEnabled}
                 isSaved={activeTrack ? savedTracks.some((t) => t.id === activeTrack.id) : false}
+                shuffle={shuffle}
+                repeatMode={repeatMode}
                 audioError={audioError}
                 onTogglePlay={handleTogglePlay}
                 onPrevTrack={handlePrevTrack}
                 onNextTrack={handleNextTrack}
+                onToggleShuffle={handleToggleShuffle}
+                onCycleRepeat={handleCycleRepeat}
                 onSeek={(sec) => {
                   musicPlayer.seek(sec);
                   setCurrentTimeSec(sec);
@@ -826,6 +952,10 @@ export function App() {
                 pipSupported={pipSupported}
                 pipOpen={pipOpen}
                 onChangeOffset={setSyncOffsetSec}
+                onSeek={(sec) => {
+                  musicPlayer.seek(sec);
+                  setCurrentTimeSec(sec);
+                }}
                 onRetryLyrics={() => activeTrack && loadLyricsForTrack(activeTrack)}
                 onUploadLrc={handleUploadLrc}
                 onTogglePip={() => void handleTogglePip()}
@@ -846,6 +976,7 @@ export function App() {
           shelfState={shelfState}
           shelfError={shelfError}
           activeQueryLabel={activeQueryLabel}
+          libraryNotice={libraryNotice}
           onSelectTrack={handleSelectTrack}
           onToggleSave={handleToggleSave}
           onToggleSavedOnly={() => {
@@ -857,8 +988,11 @@ export function App() {
             setSavedOnly(false);
           }}
           onCreatePlaylist={handleCreatePlaylist}
+          onRenamePlaylist={handleRenamePlaylist}
           onDeletePlaylist={handleDeletePlaylist}
           onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
+          onExportBackup={handleExportBackup}
+          onImportBackup={(file) => void handleImportBackup(file)}
           onQuickSearch={(term) => {
             setSearchInput(term);
             void runSearch(term);
@@ -897,11 +1031,15 @@ export function App() {
         volume={volume}
         isMuted={isMuted}
         isSaved={activeTrack ? savedTracks.some((t) => t.id === activeTrack.id) : false}
+        shuffle={shuffle}
+        repeatMode={repeatMode}
         pipSupported={pipSupported}
         pipOpen={pipOpen}
         onTogglePlay={handleTogglePlay}
         onPrevTrack={handlePrevTrack}
         onNextTrack={handleNextTrack}
+        onToggleShuffle={handleToggleShuffle}
+        onCycleRepeat={handleCycleRepeat}
         onSeek={(sec) => {
           musicPlayer.seek(sec);
           setCurrentTimeSec(sec);
