@@ -14,6 +14,7 @@ import { MusicShelf } from './components/MusicShelf';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { BottomPlayerBar } from './components/BottomPlayerBar';
 import { WaxlineLogo } from './components/WaxlineLogo';
+import { SplashScreen } from './components/SplashScreen';
 import {
   InstallAppModal,
   detectInstallEnvironment,
@@ -583,6 +584,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <SplashScreen />
       {/* Frosted Borderless Header (single glass element per R-10) */}
       <header className="sticky top-0 z-40 bg-[var(--bg)]/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:flex-nowrap sm:px-8">
