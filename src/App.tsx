@@ -15,7 +15,13 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { BottomPlayerBar } from './components/BottomPlayerBar';
 import { WaxlineLogo } from './components/WaxlineLogo';
 import {
+  InstallAppModal,
+  detectInstallEnvironment,
+  type BeforeInstallPromptEvent,
+} from './components/InstallAppModal';
+import {
   CloseIcon,
+  InstallAppIcon,
   MenuIcon,
   MoonIcon,
   PipPopupIcon,
@@ -69,6 +75,10 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pipOpen, setPipOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [installEnv] = useState(() => detectInstallEnvironment());
+  const [isInstalled, setIsInstalled] = useState(() => detectInstallEnvironment().isStandalone);
+  const [deferredInstall, setDeferredInstall] = useState<BeforeInstallPromptEvent | null>(null);
   const pipSupported = typeof window !== 'undefined' && floatingLyricsPip.isSupported();
   const shortcutsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -95,6 +105,41 @@ export function App() {
   useEffect(() => {
     persistLastTrack(activeTrack);
   }, [activeTrack]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstall(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredInstall(null);
+      setInstallModalOpen(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = useCallback(async () => {
+    if (deferredInstall && !installEnv.isIos) {
+      try {
+        await deferredInstall.prompt();
+        const choice = await deferredInstall.userChoice;
+        if (choice.outcome === 'accepted') {
+          setIsInstalled(true);
+        }
+        setDeferredInstall(null);
+        return;
+      } catch {
+        setDeferredInstall(null);
+      }
+    }
+    setInstallModalOpen(true);
+  }, [deferredInstall, installEnv.isIos]);
 
   useEffect(() => {
     return () => {
@@ -592,6 +637,19 @@ export function App() {
           </form>
 
           <div className="order-2 flex items-center gap-2 sm:order-3">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={() => void handleInstallClick()}
+                aria-label="Install Waxline app"
+                title="Install Waxline app"
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-alt)]"
+              >
+                <InstallAppIcon className="h-4 w-4 text-[var(--accent)]" />
+                <span className="hidden lg:inline">Install</span>
+              </button>
+            )}
+
             {pipSupported && (
               <button
                 type="button"
@@ -691,6 +749,19 @@ export function App() {
               >
                 Record Crate
               </a>
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void handleInstallClick();
+                  }}
+                  className="mt-2 flex min-h-[44px] items-center gap-2.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-left text-sm font-semibold text-[var(--accent-ink)]"
+                >
+                  <InstallAppIcon className="h-4 w-4" />
+                  <span>{installEnv.isIos ? 'Add to Home Screen' : 'Install Waxline App'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -840,6 +911,12 @@ export function App() {
       />
 
       <ShortcutsModal open={shortcutsOpen} onClose={handleCloseShortcuts} />
+      <InstallAppModal
+        open={installModalOpen}
+        isIos={installEnv.isIos}
+        isIosSafari={installEnv.isIosSafari}
+        onClose={() => setInstallModalOpen(false)}
+      />
     </div>
   );
 }
