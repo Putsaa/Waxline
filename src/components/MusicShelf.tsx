@@ -646,7 +646,7 @@ export function MusicShelf({
                       alt={`Cover art for ${item.title}`}
                       width={64}
                       height={64}
-                      loading="eager"
+                      loading={idx < 8 ? 'eager' : 'lazy'}
                       onError={(e) => {
                         if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
                           e.currentTarget.src = '/assets/midnight-kissa.jpg';

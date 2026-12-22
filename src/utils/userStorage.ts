@@ -25,14 +25,14 @@ const KEYS = {
   lastTrack: 'waxline_last_track_v1',
   prefs: 'waxline_prefs_v1',
   recentSearches: 'waxline_recent_searches_v1',
-  searchCache: 'waxline_search_cache_v2',
+  searchCache: 'waxline_search_cache_v3',
   lyricsCache: 'waxline_lyrics_cache_v2',
 } as const;
 
 const RECENT_SEARCH_MAX = 6;
 
 const SEARCH_TTL_MS = 60 * 60 * 1000; // 1 hour
-const SEARCH_MAX_ENTRIES = 15;
+const SEARCH_MAX_ENTRIES = 8;
 const LYRICS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const LYRICS_MAX_ENTRIES = 40;
 

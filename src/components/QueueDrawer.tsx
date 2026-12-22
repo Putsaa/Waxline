@@ -457,6 +457,7 @@ export function QueueDrawer({
                         alt=""
                         width={40}
                         height={40}
+                        loading="lazy"
                         onError={(e) => {
                           if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
                             e.currentTarget.src = '/assets/midnight-kissa.jpg';
@@ -508,6 +509,7 @@ export function QueueDrawer({
                         alt=""
                         width={40}
                         height={40}
+                        loading="lazy"
                         onError={(e) => {
                           if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
                             e.currentTarget.src = '/assets/midnight-kissa.jpg';

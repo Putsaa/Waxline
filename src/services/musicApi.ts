@@ -445,6 +445,15 @@ async function resolveExactOfficialArtist(
   return null;
 }
 
+function hasUnexpectedNonLatinScript(text: string, query: string): boolean {
+  const queryHasNonLatin = /[^\u0000-\u024F\u1E00-\u1EFF\s.,'’"!?()[\]&/+-]/.test(query);
+  if (queryHasNonLatin) return false;
+  // Filter Cyrillic, Devanagari, Odia, Arabic, CJK namesake spam when searching Latin-script artists
+  return /[\u0400-\u04FF\u0900-\u097F\u0B00-\u0B7F\u0600-\u06FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(
+    text
+  );
+}
+
 export async function fetchArtistDiscography(
   artistId: string,
   artistName: string,
@@ -453,30 +462,77 @@ export async function fetchArtistDiscography(
 ): Promise<{ tracks: MusicTrack[]; albums: MusicAlbum[]; pageOneTracks: MusicTrack[] }> {
   const host = SAAVN_HOSTS[activeSaavnHostIdx];
   const basePage = host.zeroIndexedPages ? 0 : 1;
-  const pageNums = [
-    basePage,
-    basePage + 1,
-    basePage + 2,
-    basePage + 3,
-    basePage + 4,
-    basePage + 5,
-    basePage + 6,
-  ];
 
-  const pageResponses = await Promise.all(
-    pageNums.map((page) =>
-      fetchSaavnJson<{ data?: { songs?: SaavnRawTrack[]; results?: SaavnRawTrack[] } }>(
-        `/artists/${encodeURIComponent(artistId)}/songs?page=${page}`,
+  const extractList = (
+    res: { data?: { songs?: SaavnRawTrack[]; results?: SaavnRawTrack[] } } | null
+  ) => res?.data?.songs || res?.data?.results || [];
+
+  // Start fetching artist albums (pages 0..1) in parallel with song pages
+  const albumsPromise = Promise.all([
+    fetchSaavnJson<{ data?: { albums?: SaavnRawAlbum[]; results?: SaavnRawAlbum[] } }>(
+      `/artists/${encodeURIComponent(artistId)}/albums?page=${basePage}`,
+      signal
+    ),
+    fetchSaavnJson<{ data?: { albums?: SaavnRawAlbum[]; results?: SaavnRawAlbum[] } }>(
+      `/artists/${encodeURIComponent(artistId)}/albums?page=${basePage + 1}`,
+      signal
+    ),
+  ]);
+
+  // Fetch /songs pages in parallel batches of 8 (up to 24 pages = 240 raw entries)
+  const batchStarts = [0, 8, 16];
+  const allSongLists: SaavnRawTrack[][] = [];
+  for (const start of batchStarts) {
+    const pages = Array.from({ length: 8 }, (_, i) => basePage + start + i);
+    const responses = await Promise.all(
+      pages.map((page) =>
+        fetchSaavnJson<{ data?: { songs?: SaavnRawTrack[]; results?: SaavnRawTrack[] } }>(
+          `/artists/${encodeURIComponent(artistId)}/songs?page=${page}`,
+          signal
+        )
+      )
+    );
+    let lastHadItems = false;
+    for (const res of responses) {
+      const list = extractList(res?.data || null);
+      if (list.length > 0) {
+        allSongLists.push(list);
+        lastHadItems = true;
+      } else {
+        lastHadItems = false;
+      }
+    }
+    if (!lastHadItems) break;
+  }
+
+  // Expand up to 20 official albums (catches major album cuts missing from /songs like Backburner & Best Song Ever!)
+  const albumResponses = await albumsPromise;
+  const seenAlbumIds = new Set<string>();
+  const albumIds: string[] = [];
+  for (const res of albumResponses) {
+    const list = res?.data?.data?.albums || res?.data?.data?.results || [];
+    for (const alb of list) {
+      if (!alb.id || seenAlbumIds.has(alb.id)) continue;
+      seenAlbumIds.add(alb.id);
+      albumIds.push(alb.id);
+      if (albumIds.length >= 20) break;
+    }
+    if (albumIds.length >= 20) break;
+  }
+
+  const albumDetailLists = await Promise.all(
+    albumIds.map((albId) =>
+      fetchSaavnJson<{ data?: SaavnRawAlbum }>(
+        `/albums?id=${encodeURIComponent(albId)}`,
         signal
       )
+        .then((res) => res?.data?.data?.songs || [])
+        .catch(() => [] as SaavnRawTrack[])
     )
   );
 
   const artistNorm = normalizeText(artistName);
   const qLower = query.toLowerCase();
-
-  const extractList = (res: { data?: { songs?: SaavnRawTrack[]; results?: SaavnRawTrack[] } } | null) =>
-    res?.data?.songs || res?.data?.results || [];
 
   const filterValid = (items: SaavnRawTrack[]) =>
     items
@@ -484,14 +540,14 @@ export async function fetchArtistDiscography(
       .filter((t): t is MusicTrack => {
         if (!t) return false;
         const parts = splitArtistNames(t.artist);
-        return parts.includes(artistNorm) && !isUnofficialNoise(t.title, qLower);
+        if (!parts.includes(artistNorm)) return false;
+        if (isUnofficialNoise(t.title, qLower)) return false;
+        if (hasUnexpectedNonLatinScript(t.title, query)) return false;
+        return true;
       });
 
-  const pageOneTracks = deduplicateTracks(
-    filterValid(extractList(pageResponses[0]?.data || null))
-  );
-
-  const allRawTracks = pageResponses.flatMap((res) => extractList(res?.data || null));
+  const pageOneTracks = deduplicateTracks(filterValid(allSongLists[0] || []));
+  const allRawTracks = [...allSongLists.flat(), ...albumDetailLists.flat()];
   const mappedTracks = filterValid(allRawTracks);
 
   return {
@@ -708,7 +764,7 @@ async function fetchArtistTopTitlesFromItunes(
   const qNorm = normalizeText(artistQuery);
   const fetchStore = async (country?: string) => {
     const suffix = country ? `&country=${country}` : '';
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistQuery)}&entity=song&attribute=artistTerm&limit=50${suffix}`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistQuery)}&entity=song&attribute=artistTerm&limit=150${suffix}`;
     const data = await fetchJson<{ results?: ITunesRawTrack[] }>(url, signal);
     return (data?.results || []).filter(
       (item) =>
@@ -744,7 +800,7 @@ async function fetchArtistTopTitlesFromItunes(
     titles.push(clean);
     const mapped = mapItunesItem(item);
     if (mapped) tracks.push(mapped);
-    if (titles.length >= 25) break;
+    if (titles.length >= 60) break;
   }
 
   return titles.length > 0 ? { canonicalName, titles, tracks } : null;
@@ -887,11 +943,11 @@ export async function searchCatalog(
       fullCombined.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
     );
 
-    // Append missing flagship tracks from iTunes (clearly labeled 30s) when absent from Saavn
+    // Append ALL missing official tracks from iTunes (clearly labeled 30s) when absent from Saavn
     const missingPreviews = itunesArtist
-      ? itunesArtist.tracks
-          .filter((t) => !fullTitleKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''))))
-          .slice(0, 10)
+      ? itunesArtist.tracks.filter(
+          (t) => !fullTitleKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
+        )
       : [];
 
     const combined = deduplicateTracks([...fullCombined, ...missingPreviews]);
@@ -952,10 +1008,10 @@ export async function searchCatalog(
       verifiedFullTracks.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
     );
 
-    // Include missing top tracks from iTunes (clearly marked 30s) when absent from Saavn
-    const missingPreviews = itunesArtist.tracks
-      .filter((t) => !fullKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''))))
-      .slice(0, 10);
+    // Include ALL missing official tracks from iTunes (clearly marked 30s) when absent from Saavn
+    const missingPreviews = itunesArtist.tracks.filter(
+      (t) => !fullKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
+    );
 
     const combined = deduplicateTracks([...verifiedFullTracks, ...missingPreviews]);
 
