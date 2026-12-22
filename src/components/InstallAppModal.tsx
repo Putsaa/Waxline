@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { AddHomeIcon, CheckIcon, CloseIcon, IosShareIcon } from './Icons';
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -41,6 +42,8 @@ export function InstallAppModal({
 }: InstallAppModalProps) {
   const [copied, setCopied] = useState(false);
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -67,12 +70,12 @@ export function InstallAppModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="install-modal-title"
-      className="wax-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+      className="wax-backdrop-in fixed inset-0 z-50 flex touch-none items-end justify-center overscroll-contain bg-black/55 p-4 sm:items-center"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="wax-sheet-up w-full max-w-md rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
+      <div className="wax-sheet-up max-h-[88dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <img

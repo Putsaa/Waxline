@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { fetchSearchSuggestions, type MusicTrack } from '../services/musicApi';
 import { CloseIcon, SearchIcon, ShuffleIcon } from './Icons';
 
@@ -21,6 +22,22 @@ function formatMinSec(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+const DEFAULT_RATIO = 0.64;
+const EXPANDED_RATIO = 0.92;
+const CLOSE_DRAG_PX = 95;
+const SNAP_THRESHOLD_PX = 45;
+const TAP_TOLERANCE_PX = 8;
+
+function getViewportHeight(): number {
+  if (typeof window === 'undefined') return 800;
+  return window.visualViewport?.height || window.innerHeight || 800;
+}
+
+function checkIsMobileSheet(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(max-width: 639px)').matches;
+}
+
 export function QueueDrawer({
   open,
   queueTracks,
@@ -36,17 +53,48 @@ export function QueueDrawer({
   const [onlineMatches, setOnlineMatches] = useState<MusicTrack[]>([]);
   const [searchingOnline, setSearchingOnline] = useState(false);
 
+  const [isMobile, setIsMobile] = useState(checkIsMobileSheet);
+  const [viewportH, setViewportH] = useState(getViewportHeight);
+  const [sheetSnap, setSheetSnap] = useState<'default' | 'expanded'>('default');
+  const [dragDeltaY, setDragDeltaY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [hasInteracted, setHasInteracted] = useState(false);
+
+  const dragStartYRef = useRef<number | null>(null);
+  const dragPointerIdRef = useRef<number | null>(null);
+
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) {
       setQuery('');
       setOnlineMatches([]);
+      setSheetSnap('default');
+      setDragDeltaY(0);
+      setIsDragging(false);
+      setHasInteracted(false);
+      dragStartYRef.current = null;
+      dragPointerIdRef.current = null;
       return;
     }
+
+    const syncViewport = () => {
+      setIsMobile(checkIsMobileSheet());
+      setViewportH(getViewportHeight());
+    };
+    syncViewport();
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+    };
   }, [onClose, open]);
 
   useEffect(() => {
@@ -131,23 +179,150 @@ export function QueueDrawer({
 
   if (!open) return null;
 
+  const defaultPx = Math.round(viewportH * DEFAULT_RATIO);
+  const expandedPx = Math.round(viewportH * EXPANDED_RATIO);
+  const basePx = sheetSnap === 'expanded' ? expandedPx : defaultPx;
+
+  let renderedHeightPx = basePx;
+  let renderedTranslateY = 0;
+
+  if (isDragging) {
+    const candidateHeight = basePx - dragDeltaY;
+    if (candidateHeight > expandedPx) {
+      renderedHeightPx = expandedPx + Math.min(20, Math.round((candidateHeight - expandedPx) * 0.15));
+    } else if (candidateHeight >= defaultPx) {
+      renderedHeightPx = candidateHeight;
+    } else {
+      renderedHeightPx = defaultPx;
+      renderedTranslateY = defaultPx - candidateHeight;
+    }
+  }
+
+  const handleDragStart = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!isMobile) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button[data-no-drag="true"], input, a, select, textarea')) return;
+
+    dragStartYRef.current = e.clientY;
+    dragPointerIdRef.current = e.pointerId;
+    setIsDragging(true);
+    setHasInteracted(true);
+    setDragDeltaY(0);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointer id
+    }
+  };
+
+  const handleDragMove = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!isDragging || dragStartYRef.current === null) return;
+    if (dragPointerIdRef.current !== null && e.pointerId !== dragPointerIdRef.current) return;
+    setDragDeltaY(e.clientY - dragStartYRef.current);
+  };
+
+  const finishDrag = (e: ReactPointerEvent<HTMLElement>, canceled = false) => {
+    if (!isDragging || dragStartYRef.current === null) return;
+    if (dragPointerIdRef.current !== null && e.pointerId !== dragPointerIdRef.current) return;
+
+    const delta = canceled ? 0 : e.clientY - dragStartYRef.current;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if pointer already released
+    }
+
+    dragStartYRef.current = null;
+    dragPointerIdRef.current = null;
+    setIsDragging(false);
+    setDragDeltaY(0);
+
+    if (canceled) return;
+
+    if (Math.abs(delta) < TAP_TOLERANCE_PX) {
+      if (e.currentTarget.getAttribute('data-handle-tap') === 'true') {
+        setSheetSnap((prev) => (prev === 'expanded' ? 'default' : 'expanded'));
+      }
+      return;
+    }
+
+    const candidateHeight = basePx - delta;
+    if (candidateHeight < defaultPx - CLOSE_DRAG_PX) {
+      onClose();
+      return;
+    }
+
+    if (sheetSnap === 'default') {
+      if (delta < -SNAP_THRESHOLD_PX) {
+        setSheetSnap('expanded');
+      }
+    } else if (delta > SNAP_THRESHOLD_PX) {
+      setSheetSnap('default');
+    }
+  };
+
+  const mobileSheetStyle = isMobile
+    ? {
+        height: `${renderedHeightPx}px`,
+        transform: `translate3d(0, ${renderedTranslateY}px, 0)`,
+        transition: isDragging
+          ? 'none'
+          : 'height 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+        animation: hasInteracted ? 'none' : undefined,
+      }
+    : undefined;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Up next queue"
-      className="wax-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-end sm:justify-end sm:p-5 sm:pb-24"
+      className="wax-backdrop-in fixed inset-0 z-50 flex touch-none items-end justify-center overscroll-contain bg-black/50 sm:items-end sm:justify-end sm:p-5 sm:pb-24"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="wax-sheet-up flex max-h-[82vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-[var(--bg)] shadow-2xl sm:max-h-[75vh] sm:rounded-3xl">
-        {/* Mobile drag handle indicator */}
-        <div className="flex justify-center bg-[var(--surface)] pt-2.5 sm:hidden" aria-hidden="true">
-          <span className="h-1 w-10 rounded-full bg-[var(--hairline-strong)]/40" />
-        </div>
+      <div
+        data-sheet-state={sheetSnap}
+        style={mobileSheetStyle}
+        className="wax-sheet-up flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-[var(--bg)] shadow-2xl sm:h-auto sm:max-h-[75vh] sm:rounded-3xl"
+      >
+        {/* Interactive mobile drag handle bar */}
+        <button
+          type="button"
+          data-handle-tap="true"
+          data-queue-handle="true"
+          aria-label={
+            sheetSnap === 'expanded'
+              ? 'Collapse queue or drag down to close'
+              : 'Expand queue or drag down to close'
+          }
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={(e) => finishDrag(e, false)}
+          onPointerCancel={(e) => finishDrag(e, true)}
+          className="flex min-h-[28px] w-full shrink-0 cursor-grab touch-none items-center justify-center bg-[var(--surface)] py-2.5 select-none active:cursor-grabbing sm:hidden"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 rounded-full transition-[width,background-color] ${
+              isDragging
+                ? 'w-14 bg-[var(--accent)]/80'
+                : 'w-12 bg-[var(--hairline-strong)]/55'
+            }`}
+          />
+        </button>
 
-        <div className="bg-[var(--surface)] px-5 pb-3.5 pt-2.5 sm:pt-4">
+        <div
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={(e) => finishDrag(e, false)}
+          onPointerCancel={(e) => finishDrag(e, true)}
+          className="shrink-0 touch-none bg-[var(--surface)] px-5 pb-3.5 pt-1 sm:touch-auto sm:pt-4"
+        >
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="font-display text-2xl font-semibold text-[var(--text)]">
@@ -162,6 +337,7 @@ export function QueueDrawer({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                data-no-drag="true"
                 onClick={onToggleShuffle}
                 aria-pressed={shuffle}
                 aria-label={shuffle ? 'Disable shuffle' : 'Mix artists with shuffle'}
@@ -177,6 +353,7 @@ export function QueueDrawer({
 
               <button
                 type="button"
+                data-no-drag="true"
                 onClick={onClose}
                 aria-label="Close queue"
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--bg)] text-[var(--text)]"
@@ -198,11 +375,12 @@ export function QueueDrawer({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search queue or any artist..."
-              className="min-h-[36px] min-w-0 flex-1 bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="min-h-[36px] min-w-0 flex-1 touch-auto bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             {query && (
               <button
                 type="button"
+                data-no-drag="true"
                 onClick={() => setQuery('')}
                 aria-label="Clear queue search"
                 className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -213,7 +391,11 @@ export function QueueDrawer({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 pb-6">
+        <div
+          data-queue-scroll="true"
+          className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           {!qNorm && currentTrack && (
             <div className="mb-4">
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">

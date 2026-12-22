@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import type { MusicTrack } from '../services/musicApi';
 import { QUICK_DISCOVERY } from '../services/musicApi';
 import type { UserPlaylist } from '../utils/userStorage';
@@ -157,6 +158,8 @@ export function MusicShelf({
   const confirmDeletePlaylist = confirmDeleteId
     ? playlists.find((p) => p.id === confirmDeleteId) || null
     : null;
+
+  useBodyScrollLock(Boolean(confirmDeletePlaylist));
 
   useEffect(() => {
     if (!menuTrackId) return;
@@ -822,12 +825,12 @@ export function MusicShelf({
           aria-modal="true"
           aria-labelledby="delete-playlist-title"
           aria-describedby="delete-playlist-desc"
-          className="wax-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+          className="wax-backdrop-in fixed inset-0 z-50 flex touch-none items-end justify-center overscroll-contain bg-black/55 p-4 sm:items-center"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmDeleteId(null);
           }}
         >
-          <div className="wax-sheet-up w-full max-w-sm rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
+          <div className="wax-sheet-up max-h-[88dvh] w-full max-w-sm touch-pan-y overflow-y-auto overscroll-contain rounded-3xl bg-[var(--bg)] p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)]">
                 <TrashIcon className="h-5 w-5" />
