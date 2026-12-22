@@ -2,6 +2,7 @@ import type { MusicTrack } from '../services/musicApi';
 import type { RepeatMode } from '../utils/userStorage';
 import {
   HeartIcon,
+  ListMusicIcon,
   NextTrackIcon,
   PauseIcon,
   PipPopupIcon,
@@ -22,6 +23,7 @@ interface BottomPlayerBarProps {
   isSaved: boolean;
   shuffle: boolean;
   repeatMode: RepeatMode;
+  queueOpen: boolean;
   pipSupported: boolean;
   pipOpen: boolean;
   onTogglePlay: () => void;
@@ -29,6 +31,7 @@ interface BottomPlayerBarProps {
   onNextTrack: () => void;
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
+  onToggleQueue: () => void;
   onSeek: (sec: number) => void;
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
@@ -53,6 +56,7 @@ export function BottomPlayerBar({
   isSaved,
   shuffle,
   repeatMode,
+  queueOpen,
   pipSupported,
   pipOpen,
   onTogglePlay,
@@ -60,6 +64,7 @@ export function BottomPlayerBar({
   onNextTrack,
   onToggleShuffle,
   onCycleRepeat,
+  onToggleQueue,
   onSeek,
   onVolumeChange,
   onToggleMute,
@@ -218,6 +223,21 @@ export function BottomPlayerBar({
 
         {/* Right: Save, Volume, and Pop-up Lyrics (desktop/tablet) */}
         <div className="hidden items-center justify-end gap-2 md:flex">
+          <button
+            type="button"
+            onClick={onToggleQueue}
+            aria-pressed={queueOpen}
+            aria-label="Toggle up next queue"
+            title="Up next queue"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
+              queueOpen
+                ? 'bg-white/15 text-[var(--accent)]'
+                : 'text-[var(--deck-muted)] hover:bg-white/10 hover:text-[var(--deck-ink)]'
+            }`}
+          >
+            <ListMusicIcon className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleSaved}

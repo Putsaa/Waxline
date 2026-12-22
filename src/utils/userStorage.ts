@@ -24,9 +24,12 @@ const KEYS = {
   playlists: 'waxline_playlists_v1',
   lastTrack: 'waxline_last_track_v1',
   prefs: 'waxline_prefs_v1',
+  recentSearches: 'waxline_recent_searches_v1',
   searchCache: 'waxline_search_cache_v1',
   lyricsCache: 'waxline_lyrics_cache_v1',
 } as const;
+
+const RECENT_SEARCH_MAX = 6;
 
 const SEARCH_TTL_MS = 60 * 60 * 1000; // 1 hour
 const SEARCH_MAX_ENTRIES = 15;
@@ -130,6 +133,16 @@ export function loadPrefs(): UserPreferences {
 
 export function persistPrefs(prefs: UserPreferences): void {
   safeSet(KEYS.prefs, prefs);
+}
+
+export function loadRecentSearches(): string[] {
+  const data = safeGet<string[]>(KEYS.recentSearches);
+  if (!Array.isArray(data)) return [];
+  return data.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, RECENT_SEARCH_MAX);
+}
+
+export function persistRecentSearches(queries: string[]): void {
+  safeSet(KEYS.recentSearches, queries.slice(0, RECENT_SEARCH_MAX));
 }
 
 export interface WaxlineBackupPayload {

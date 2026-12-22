@@ -15,12 +15,14 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { BottomPlayerBar } from './components/BottomPlayerBar';
 import { WaxlineLogo } from './components/WaxlineLogo';
 import { SplashScreen } from './components/SplashScreen';
+import { QueueDrawer } from './components/QueueDrawer';
 import {
   InstallAppModal,
   detectInstallEnvironment,
   type BeforeInstallPromptEvent,
 } from './components/InstallAppModal';
 import {
+  ClockIcon,
   CloseIcon,
   InstallAppIcon,
   MenuIcon,
@@ -35,11 +37,13 @@ import {
   loadLastTrack,
   loadPlaylists,
   loadPrefs,
+  loadRecentSearches,
   loadSavedTracks,
   parseBackupJson,
   persistLastTrack,
   persistPlaylists,
   persistPrefs,
+  persistRecentSearches,
   persistSavedTracks,
   type RepeatMode,
   type UserPlaylist,
@@ -74,10 +78,15 @@ export function App() {
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(initialPrefs.repeatMode);
   const [savedTracks, setSavedTracks] = useState<MusicTrack[]>(loadSavedTracks);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>(loadPlaylists);
+  const [recentSearches, setRecentSearches] = useState<string[]>(loadRecentSearches);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileStageTab, setMobileStageTab] = useState<'deck' | 'lyrics'>('deck');
+  const [queueOpen, setQueueOpen] = useState(false);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
   const [libraryNotice, setLibraryNotice] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const searchFormRef = useRef<HTMLFormElement | null>(null);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -118,6 +127,21 @@ export function App() {
   useEffect(() => {
     persistLastTrack(activeTrack);
   }, [activeTrack]);
+
+  useEffect(() => {
+    persistRecentSearches(recentSearches);
+  }, [recentSearches]);
+
+  useEffect(() => {
+    if (!searchFocused) return;
+    const onOutside = (e: MouseEvent) => {
+      if (searchFormRef.current && !searchFormRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [searchFocused]);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -331,7 +355,12 @@ export function App() {
       setShelfError(null);
       setSavedOnly(false);
       setActivePlaylistId(null);
+      setSearchFocused(false);
       setActiveQueryLabel(`Results for "${clean}"`);
+      setRecentSearches((prev) => [
+        clean,
+        ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+      ].slice(0, 6));
       try {
         const res = await searchCatalog(clean);
         setTracks(res.tracks);
@@ -561,6 +590,25 @@ export function App() {
     );
   }, []);
 
+  const handleMoveTrackInPlaylist = useCallback(
+    (playlistId: string, trackId: string, direction: 'up' | 'down') => {
+      setPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== playlistId) return pl;
+          const idx = pl.tracks.findIndex((t) => t.id === trackId);
+          if (idx < 0) return pl;
+          const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= pl.tracks.length) return pl;
+          const copy = [...pl.tracks];
+          const [moved] = copy.splice(idx, 1);
+          copy.splice(targetIdx, 0, moved);
+          return { ...pl, tracks: copy };
+        })
+      );
+    },
+    []
+  );
+
   const buildPipState = useCallback(() => {
     const mode =
       lyricsState === 'loading'
@@ -735,10 +783,11 @@ export function App() {
             </nav>
           </div>
 
-          {/* Tonal Pill Search Form (no underline dashes) */}
+          {/* Tonal Pill Search Form with Recent Searches */}
           <form
+            ref={searchFormRef}
             onSubmit={handleSearchSubmit}
-            className="order-3 flex w-full items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1 sm:order-2 sm:w-auto sm:min-w-[240px] lg:min-w-[280px] xl:min-w-[320px]"
+            className="relative order-3 flex w-full items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1 sm:order-2 sm:w-auto sm:min-w-[240px] lg:min-w-[280px] xl:min-w-[320px]"
           >
             <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
             <label htmlFor="song-search" className="sr-only">
@@ -748,6 +797,7 @@ export function App() {
               id="song-search"
               type="search"
               value={searchInput}
+              onFocus={() => setSearchFocused(true)}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search full songs or artists..."
               className="min-h-[38px] min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
@@ -758,6 +808,54 @@ export function App() {
             >
               Search
             </button>
+
+            {searchFocused && recentSearches.length > 0 && (
+              <div
+                aria-label="Recent searches"
+                className="absolute inset-x-0 top-full z-50 mt-2 rounded-2xl bg-[var(--bg)] p-2 shadow-xl ring-1 ring-[var(--hairline)]"
+              >
+                <div className="flex items-center justify-between px-2.5 pb-1.5 pt-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Recent searches
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRecentSearches([])}
+                    className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--accent)]"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <ul className="space-y-0.5">
+                  {recentSearches.map((item) => (
+                    <li key={item} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchInput(item);
+                          scrollToShelf(true);
+                          void runSearch(item);
+                        }}
+                        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface)]"
+                      >
+                        <ClockIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                        <span className="truncate">{item}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecentSearches((prev) => prev.filter((q) => q !== item))
+                        }
+                        aria-label={`Remove ${item} from recent searches`}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                      >
+                        <CloseIcon className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </form>
 
           <div className="order-2 flex items-center gap-2 sm:order-3">
@@ -906,10 +1004,44 @@ export function App() {
         <section
           id="turntable"
           aria-label="Active vinyl turntable and live lyrics"
-          className="mx-auto max-w-6xl scroll-mt-[88px] px-5 py-8 sm:px-8 sm:py-12"
+          className="mx-auto max-w-6xl scroll-mt-[88px] px-5 py-6 sm:px-8 sm:py-12"
         >
+          {/* Compact Mobile View Switcher so Lyrics are 1 tap away on phones */}
+          <div
+            role="tablist"
+            aria-label="Listening room view"
+            className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-[var(--surface)] p-1.5 lg:hidden"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileStageTab === 'deck'}
+              onClick={() => setMobileStageTab('deck')}
+              className={`min-h-[40px] rounded-xl text-xs font-semibold transition ${
+                mobileStageTab === 'deck'
+                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-xs'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              Turntable
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileStageTab === 'lyrics'}
+              onClick={() => setMobileStageTab('lyrics')}
+              className={`min-h-[40px] rounded-xl text-xs font-semibold transition ${
+                mobileStageTab === 'lyrics'
+                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-xs'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              Live Lyrics
+            </button>
+          </div>
+
           <div className="grid min-w-0 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
-            <div className="min-w-0 lg:col-span-5">
+            <div className={`min-w-0 lg:col-span-5 lg:block ${mobileStageTab === 'deck' ? 'block' : 'hidden'}`}>
               <TurntableStage
                 track={activeTrack}
                 isPlaying={isPlaying}
@@ -941,7 +1073,7 @@ export function App() {
               />
             </div>
 
-            <div className="min-w-0 lg:col-span-7">
+            <div className={`min-w-0 lg:col-span-7 lg:block ${mobileStageTab === 'lyrics' ? 'block' : 'hidden'}`}>
               <LyricsSheet
                 track={activeTrack}
                 lyrics={lyrics}
@@ -991,6 +1123,7 @@ export function App() {
           onRenamePlaylist={handleRenamePlaylist}
           onDeletePlaylist={handleDeletePlaylist}
           onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
+          onMoveTrackInPlaylist={handleMoveTrackInPlaylist}
           onExportBackup={handleExportBackup}
           onImportBackup={(file) => void handleImportBackup(file)}
           onQuickSearch={(term) => {
@@ -1033,6 +1166,7 @@ export function App() {
         isSaved={activeTrack ? savedTracks.some((t) => t.id === activeTrack.id) : false}
         shuffle={shuffle}
         repeatMode={repeatMode}
+        queueOpen={queueOpen}
         pipSupported={pipSupported}
         pipOpen={pipOpen}
         onTogglePlay={handleTogglePlay}
@@ -1040,6 +1174,7 @@ export function App() {
         onNextTrack={handleNextTrack}
         onToggleShuffle={handleToggleShuffle}
         onCycleRepeat={handleCycleRepeat}
+        onToggleQueue={() => setQueueOpen((v) => !v)}
         onSeek={(sec) => {
           musicPlayer.seek(sec);
           setCurrentTimeSec(sec);
@@ -1051,6 +1186,25 @@ export function App() {
       />
 
       <ShortcutsModal open={shortcutsOpen} onClose={handleCloseShortcuts} />
+      <QueueDrawer
+        open={queueOpen}
+        queueTracks={queueTracks}
+        activeTrackId={activeTrack?.id || null}
+        queueLabel={
+          savedOnly
+            ? 'Saved Tracks'
+            : activePlaylistId
+              ? playlists.find((p) => p.id === activePlaylistId)?.name || 'Playlist'
+              : activeQueryLabel
+        }
+        isPlaying={isPlaying}
+        shuffle={shuffle}
+        onSelectTrack={(track) => {
+          handleSelectTrack(track);
+          setQueueOpen(false);
+        }}
+        onClose={() => setQueueOpen(false)}
+      />
       <InstallAppModal
         open={installModalOpen}
         isIos={installEnv.isIos}

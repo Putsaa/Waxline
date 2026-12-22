@@ -5,12 +5,15 @@ import { QUICK_DISCOVERY } from '../services/musicApi';
 import type { UserPlaylist } from '../utils/userStorage';
 import {
   CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CloseIcon,
   DownloadIcon,
   EditIcon,
   HeartIcon,
   ListMusicIcon,
   PlaylistPlusIcon,
+  SearchIcon,
   TrashIcon,
   UploadDiscIcon,
 } from './Icons';
@@ -36,6 +39,7 @@ interface MusicShelfProps {
   onRenamePlaylist: (playlistId: string, newName: string) => void;
   onDeletePlaylist: (playlistId: string) => void;
   onToggleTrackInPlaylist: (playlistId: string, track: MusicTrack) => void;
+  onMoveTrackInPlaylist: (playlistId: string, trackId: string, direction: 'up' | 'down') => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
   onQuickSearch: (term: string) => void;
@@ -72,6 +76,7 @@ export function MusicShelf({
   onRenamePlaylist,
   onDeletePlaylist,
   onToggleTrackInPlaylist,
+  onMoveTrackInPlaylist,
   onExportBackup,
   onImportBackup,
   onQuickSearch,
@@ -91,6 +96,7 @@ export function MusicShelf({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [menuTrackId, setMenuTrackId] = useState<string | null>(null);
   const [quickPlaylistName, setQuickPlaylistName] = useState('');
+  const [libraryFilter, setLibraryFilter] = useState('');
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const activePlaylist = activePlaylistId
@@ -98,11 +104,22 @@ export function MusicShelf({
     : null;
   const isLibraryView = savedOnly || Boolean(activePlaylist);
 
-  const visible = savedOnly
+  const rawVisible = savedOnly
     ? savedTracks
     : activePlaylist
       ? activePlaylist.tracks
       : tracks;
+
+  const filterNorm = libraryFilter.trim().toLowerCase();
+  const visible =
+    isLibraryView && filterNorm
+      ? rawVisible.filter(
+          (t) =>
+            t.title.toLowerCase().includes(filterNorm) ||
+            t.artist.toLowerCase().includes(filterNorm) ||
+            t.album.toLowerCase().includes(filterNorm)
+        )
+      : rawVisible;
 
   const savedIdSet = new Set(savedTracks.map((t) => t.id));
 
@@ -152,7 +169,8 @@ export function MusicShelf({
   useEffect(() => {
     setRenamingPlaylist(false);
     setConfirmDeleteId(null);
-  }, [activePlaylistId]);
+    setLibraryFilter('');
+  }, [activePlaylistId, savedOnly]);
 
   const handleBackupChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -464,6 +482,34 @@ export function MusicShelf({
         )}
       </div>
 
+      {/* Inline Filter inside Saved / Playlist when list has tracks */}
+      {isLibraryView && rawVisible.length > 1 && (
+        <div className="mb-5 flex max-w-md items-center gap-2 rounded-full bg-[var(--surface)] px-3.5 py-1">
+          <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <label htmlFor="library-filter" className="sr-only">
+            Filter tracks in this list
+          </label>
+          <input
+            id="library-filter"
+            type="search"
+            value={libraryFilter}
+            onChange={(e) => setLibraryFilter(e.target.value)}
+            placeholder="Filter tracks in this list..."
+            className="min-h-[36px] min-w-0 flex-1 bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          />
+          {libraryFilter && (
+            <button
+              type="button"
+              onClick={() => setLibraryFilter('')}
+              aria-label="Clear filter"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Loading State (only for online crate/search, never blocks Saved/Playlist views) */}
       {!isLibraryView && shelfState === 'loading' && (
         <div role="status" className="rounded-2xl bg-[var(--surface)]/70 p-8">
@@ -595,10 +641,36 @@ export function MusicShelf({
                   </span>
                 </button>
 
-                <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                  <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                   <span className="hidden shrink-0 pr-1 text-xs font-medium text-[var(--text-muted)] tabular-nums sm:inline">
                     {item.isFullTrack ? formatMinSec(item.fullDurationSec) : '30s'}
                   </span>
+
+                  {/* Reorder up/down inside playlist (when not filtered) */}
+                  {activePlaylist && !filterNorm && activePlaylist.tracks.length > 1 && (
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => onMoveTrackInPlaylist(activePlaylist.id, item.id, 'up')}
+                        disabled={idx === 0}
+                        aria-label={`Move ${item.title} up`}
+                        title="Move up"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg)]/70 hover:text-[var(--text)] disabled:opacity-30"
+                      >
+                        <ChevronUpIcon className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onMoveTrackInPlaylist(activePlaylist.id, item.id, 'down')}
+                        disabled={idx === visible.length - 1}
+                        aria-label={`Move ${item.title} down`}
+                        title="Move down"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:bg-[var(--bg)]/70 hover:text-[var(--text)] disabled:opacity-30"
+                      >
+                        <ChevronDownIcon className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Add / Remove from Playlist Popover Trigger */}
                   <div
