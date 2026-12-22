@@ -851,6 +851,46 @@ export async function fetchSearchSuggestions(
 interface ItunesDisambiguation {
   mode: 'title' | 'artist' | 'general';
   topTitleTracks: MusicTrack[];
+  usRankMap: Map<string, number>;
+  idRankMap: Map<string, number>;
+}
+
+const COVER_ALBUM_HINTS = [
+  'cover sessions',
+  'covers, vol',
+  'covers vol',
+  'piano pop covers',
+  'tribute to',
+  'made famous',
+  'karaoke',
+  "hello i'm",
+  'acoustic covers',
+  'guitar covers',
+  'piano covers',
+  'vitamin string quartet',
+];
+
+function isCoverOrTribute(track: MusicTrack, queryLower: string): boolean {
+  const hay = `${track.title} ${track.artist} ${track.album}`.toLowerCase();
+  return COVER_ALBUM_HINTS.some((hint) => !queryLower.includes(hint) && hay.includes(hint));
+}
+
+function buildTrackConsensusKey(track: MusicTrack): string {
+  const cleanTitle = track.title
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s*\[[^\]]*\]/g, '');
+  const primaryArtist = (track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || track.artist)
+    .replace(/\.+$/g, '')
+    .trim();
+  return `${normalizeText(cleanTitle)}::${normalizeText(primaryArtist)}`;
+}
+
+function rankBonus(rank: number | undefined, top: [number, number, number, number]): number {
+  if (rank === undefined) return 0;
+  if (rank === 0) return top[0];
+  if (rank === 1) return top[1];
+  if (rank === 2) return top[2];
+  return top[3];
 }
 
 async function detectQueryIntent(
@@ -858,11 +898,12 @@ async function detectQueryIntent(
   signal?: AbortSignal
 ): Promise<ItunesDisambiguation> {
   const qNorm = normalizeText(query);
-  if (!qNorm) return { mode: 'general', topTitleTracks: [] };
+  const emptyMap = new Map<string, number>();
+  if (!qNorm) return { mode: 'general', topTitleTracks: [], usRankMap: emptyMap, idRankMap: emptyMap };
 
   const fetchTop = async (country?: string) => {
     const suffix = country ? `&country=${country}` : '';
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=10${suffix}`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=12${suffix}`;
     const data = await fetchJson<{ results?: ITunesRawTrack[] }>(url, signal);
     return (data?.results || []).filter(
       (item) =>
@@ -873,6 +914,20 @@ async function detectQueryIntent(
   };
 
   const [usItems, idItems] = await Promise.all([fetchTop(), fetchTop('id')]);
+
+  const usRankMap = new Map<string, number>();
+  const idRankMap = new Map<string, number>();
+  const usMapped = deduplicateTracks(usItems.map(mapItunesItem).filter((t): t is MusicTrack => Boolean(t)));
+  const idMapped = deduplicateTracks(idItems.map(mapItunesItem).filter((t): t is MusicTrack => Boolean(t)));
+  usMapped.forEach((t, idx) => {
+    const key = buildTrackConsensusKey(t);
+    if (!usRankMap.has(key)) usRankMap.set(key, idx);
+  });
+  idMapped.forEach((t, idx) => {
+    const key = buildTrackConsensusKey(t);
+    if (!idRankMap.has(key)) idRankMap.set(key, idx);
+  });
+
   const isTitleHit = (item?: ITunesRawTrack) => {
     if (!item?.trackName || !item?.artistName) return false;
     const tNorm = normalizeText(item.trackName.replace(/\s*\([^)]*\)/g, ''));
@@ -892,24 +947,27 @@ async function detectQueryIntent(
   const usIsTitle = isTitleHit(usFirst);
 
   if (idIsTitle || (!idIsArtist && usIsTitle)) {
-    const mergedRaw = [...idItems, ...usItems];
-    const mapped = deduplicateTracks(
-      mergedRaw
-        .map(mapItunesItem)
-        .filter((t): t is MusicTrack => {
-          if (!t) return false;
-          const tNorm = normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''));
-          return tNorm === qNorm || tNorm.includes(qNorm);
-        })
+    // Interleave US + ID results so neither storefront dominates unfairly
+    const interleaved: MusicTrack[] = [];
+    const maxLen = Math.max(usMapped.length, idMapped.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (usMapped[i]) interleaved.push(usMapped[i]);
+      if (idMapped[i]) interleaved.push(idMapped[i]);
+    }
+    const filtered = deduplicateTracks(
+      interleaved.filter((t) => {
+        const tNorm = normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''));
+        return tNorm === qNorm || tNorm.includes(qNorm);
+      })
     );
-    return { mode: 'title', topTitleTracks: mapped.slice(0, 8) };
+    return { mode: 'title', topTitleTracks: filtered.slice(0, 12), usRankMap, idRankMap };
   }
 
   if (idIsArtist || isArtistHit(usFirst)) {
-    return { mode: 'artist', topTitleTracks: [] };
+    return { mode: 'artist', topTitleTracks: [], usRankMap, idRankMap };
   }
 
-  return { mode: 'general', topTitleTracks: [] };
+  return { mode: 'general', topTitleTracks: [], usRankMap, idRankMap };
 }
 
 export async function searchCatalog(
@@ -931,27 +989,22 @@ export async function searchCatalog(
 
   // Run intent disambiguation, official artist lookup, generic song search, and iTunes artist lookup in parallel
   const [intent, resolvedArtist, songSearchRes, itunesArtist] = await Promise.all([
-    detectQueryIntent(clean, signal).catch((): ItunesDisambiguation => ({ mode: 'general', topTitleTracks: [] })),
+    detectQueryIntent(clean, signal).catch((): ItunesDisambiguation => ({
+      mode: 'general',
+      topTitleTracks: [],
+      usRankMap: new Map<string, number>(),
+      idRankMap: new Map<string, number>(),
+    })),
     resolveExactOfficialArtist(clean, signal),
     searchSaavnTracks(clean, 24, signal).catch(() => [] as MusicTrack[]),
     fetchArtistTopTitlesFromItunes(clean, signal).catch(() => null),
   ]);
 
-  // Title-first mode: e.g. "Dandelions", "Tarot", "Nina", "Backburner", "Lover", "Creep", "Yellow"
-  // Prevents an obscure namesake band from hijacking searches for famous song titles.
-  if (intent.mode === 'title' && intent.topTitleTracks.length > 0) {
-    const resolvedFullFromItunes = await Promise.allSettled(
-      intent.topTitleTracks.slice(0, 8).map(async (itTrack) => {
-        const primaryArtist = itTrack.artist.split(/[,&]/)[0].trim();
-        const full = await fetchExactOfficialTrack(primaryArtist, itTrack.title, signal);
-        return full ?? itTrack;
-      })
-    );
-
-    const primaryResults = resolvedFullFromItunes
-      .map((r) => (r.status === 'fulfilled' ? r.value : null))
-      .filter((t): t is MusicTrack => Boolean(t));
-
+  // Title-first mode: rank ALL songs globally via 3-source consensus (Saavn + iTunes US + iTunes ID)
+  // so the real original hit (e.g. Photograph - Ed Sheeran, Dandelions - Ruth B., Someone Like You - Adele,
+  // Perfect - Ed Sheeran, Fix You - Coldplay, Tarot - Bad Bunny / .Feast) ALWAYS sits at the top,
+  // never hijacked by cover albums or obscure regional results.
+  if (intent.mode === 'title' && (intent.topTitleTracks.length > 0 || songSearchRes.length > 0)) {
     const qNorm = normalizeText(clean);
     const matchingSaavnTitle = songSearchRes.filter((t) => {
       if (isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)) return false;
@@ -959,28 +1012,90 @@ export async function searchCatalog(
       return tNorm === qNorm || tNorm.includes(qNorm);
     });
 
-    const isExactTitle = (t: MusicTrack) =>
-      normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')) === qNorm;
+    const saavnRankMap = new Map<string, number>();
+    matchingSaavnTitle.forEach((t, idx) => {
+      const key = buildTrackConsensusKey(t);
+      if (!saavnRankMap.has(key)) saavnRankMap.set(key, idx);
+    });
 
-    // Keep the top regional/global #1 hit right at #1 (e.g. Dandelions - Ruth B., Tarot - .Feast),
-    // then rank FULL-LENGTH exact-title matches (e.g. Tarot - Bad Bunny) ahead of obscure 30s previews!
-    const topPick = primaryResults[0] ? [primaryResults[0]] : [];
-    const rest = deduplicateTracks([...primaryResults.slice(1), ...matchingSaavnTitle]);
-    const exactFull = rest.filter((t) => isExactTitle(t) && t.isFullTrack);
-    const otherFull = rest.filter((t) => !isExactTitle(t) && t.isFullTrack);
-    const exactPreview = rest.filter((t) => isExactTitle(t) && !t.isFullTrack);
-    const otherPreview = rest.filter((t) => !isExactTitle(t) && !t.isFullTrack);
+    // Resolve full-length Saavn streams for top iTunes candidates missing from songSearchRes
+    const missingFromSaavn = intent.topTitleTracks
+      .filter((t) => !saavnRankMap.has(buildTrackConsensusKey(t)))
+      .slice(0, 6);
 
-    const combined = deduplicateTracks([
-      ...topPick,
-      ...exactFull,
-      ...otherFull,
-      ...exactPreview,
-      ...otherPreview,
-    ]);
-    if (combined.length > 0) {
+    const resolvedExtras = await Promise.allSettled(
+      missingFromSaavn.map(async (itTrack) => {
+        const primaryArtist = itTrack.artist.split(/[,&]/)[0].trim();
+        const full = await fetchExactOfficialTrack(primaryArtist, itTrack.title, signal);
+        return full ?? itTrack;
+      })
+    );
+    const extraTracks = resolvedExtras
+      .map((r) => (r.status === 'fulfilled' ? r.value : null))
+      .filter((t): t is MusicTrack => Boolean(t));
+
+    // Prefer full-length Saavn copy whenever the same song exists in both Saavn & iTunes
+    const mergedMap = new Map<string, MusicTrack>();
+    for (const track of [...matchingSaavnTitle, ...extraTracks, ...intent.topTitleTracks]) {
+      const key = buildTrackConsensusKey(track);
+      const existing = mergedMap.get(key);
+      if (!existing) {
+        mergedMap.set(key, track);
+      } else if (!existing.isFullTrack && track.isFullTrack) {
+        mergedMap.set(key, track);
+      }
+    }
+
+    const scoreConsensus = (track: MusicTrack): number => {
+      const key = buildTrackConsensusKey(track);
+      const sRank = saavnRankMap.get(key);
+      const uRank = intent.usRankMap.get(key);
+      const iRank = intent.idRankMap.get(key);
+      const sourceCount =
+        (sRank !== undefined ? 1 : 0) +
+        (uRank !== undefined ? 1 : 0) +
+        (iRank !== undefined ? 1 : 0);
+
+      let score = 0;
+      score += rankBonus(sRank, [45, 36, 28, 16]);
+      score += rankBonus(uRank, [48, 38, 28, 16]);
+      score += rankBonus(iRank, [48, 38, 28, 16]);
+
+      // Strong consensus reward when multiple independent catalogs agree on the hit
+      if (sourceCount >= 3) score += 95;
+      else if (sourceCount === 2) score += 55;
+
+      // Global #1 crown when BOTH Apple US and Indonesia agree the #1 hit is the exact same song
+      // (protects mega-hits absent from Saavn like Adele - Someone Like You and Radiohead - Creep)
+      if (uRank === 0 && iRank === 0) score += 65;
+
+      const tNormNoParens = normalizeText(track.title.replace(/\s*\([^)]*\)/g, ''));
+      if (tNormNoParens === qNorm) score += 42;
+      else if (tNormNoParens.includes(qNorm)) score += 14;
+
+      if (track.isFullTrack) score += 26;
+
+      // Penalize cover albums, tributes, and derivative versions when the user didn't ask for them
+      if (isUnofficialNoise(`${track.title} ${track.artist} ${track.album}`, qLower)) score -= 180;
+      if (isCoverOrTribute(track, qLower)) score -= 120;
+
+      const lowerTitle = track.title.toLowerCase();
+      for (const variant of ['(cover', '(violin', '(piano', '(acoustic', '(live', '(remix', '(karaoke']) {
+        if (!qLower.includes(variant.slice(1)) && lowerTitle.includes(variant)) {
+          score -= 22;
+        }
+      }
+
+      return score;
+    };
+
+    const ranked = deduplicateTracks(
+      Array.from(mergedMap.values()).sort((a, b) => scoreConsensus(b) - scoreConsensus(a))
+    );
+
+    if (ranked.length > 0) {
       const result: CatalogSearchResult = {
-        tracks: combined,
+        tracks: ranked,
         albums: [],
         matchedArtistName: null,
       };
@@ -990,8 +1105,22 @@ export async function searchCatalog(
     }
   }
 
-  // Prefer verified artist discography when exact artist matched on Saavn
-  if (resolvedArtist) {
+  // Guard: never let an obscure namesake artist hijack a query when a famous song title
+  // matches Saavn's #1 song result (e.g. "All of Me" -> John Legend, not band "All of Me").
+  const saavnFirstTitle = songSearchRes[0]
+    ? normalizeText(songSearchRes[0].title.replace(/\s*\([^)]*\)/g, ''))
+    : '';
+  const saavnFirstIsExactSongByOtherArtist =
+    Boolean(songSearchRes[0]) &&
+    saavnFirstTitle === normalizeText(clean) &&
+    !splitArtistNames(songSearchRes[0].artist).includes(normalizeText(clean));
+
+  // Prefer verified artist discography when exact artist matched on Saavn AND it's not a song-title query
+  if (
+    resolvedArtist &&
+    intent.mode !== 'title' &&
+    !(intent.mode === 'general' && saavnFirstIsExactSongByOtherArtist)
+  ) {
     const discography = await fetchArtistDiscography(
       resolvedArtist.id,
       resolvedArtist.name,
