@@ -225,6 +225,8 @@ const NOISE_WORDS = [
   'synth version',
   'ringtone',
   'cover by',
+  'originally performed by',
+  'backing business',
   'dj ',
   'remix',
   'parody',
@@ -754,7 +756,7 @@ async function fetchExactOfficialTrack(
     return tNorm === targetTitle || tNorm.startsWith(targetTitle) || targetTitle.startsWith(tNorm);
   });
 
-  return exactTitle ?? candidates[0];
+  return exactTitle ?? null;
 }
 
 async function fetchArtistTopTitlesFromItunes(
@@ -841,6 +843,70 @@ export async function fetchSearchSuggestions(
   return ranked;
 }
 
+interface ItunesDisambiguation {
+  mode: 'title' | 'artist' | 'general';
+  topTitleTracks: MusicTrack[];
+}
+
+async function detectQueryIntent(
+  query: string,
+  signal?: AbortSignal
+): Promise<ItunesDisambiguation> {
+  const qNorm = normalizeText(query);
+  if (!qNorm) return { mode: 'general', topTitleTracks: [] };
+
+  const fetchTop = async (country?: string) => {
+    const suffix = country ? `&country=${country}` : '';
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=10${suffix}`;
+    const data = await fetchJson<{ results?: ITunesRawTrack[] }>(url, signal);
+    return (data?.results || []).filter(
+      (item) =>
+        item.trackName &&
+        item.artistName &&
+        !isUnofficialNoise(`${item.trackName} ${item.artistName}`, query.toLowerCase())
+    );
+  };
+
+  const [usItems, idItems] = await Promise.all([fetchTop(), fetchTop('id')]);
+  const isTitleHit = (item?: ITunesRawTrack) => {
+    if (!item?.trackName || !item?.artistName) return false;
+    const tNorm = normalizeText(item.trackName.replace(/\s*\([^)]*\)/g, ''));
+    const artists = splitArtistNames(item.artistName);
+    return tNorm === qNorm && !artists.includes(qNorm);
+  };
+  const isArtistHit = (item?: ITunesRawTrack) => {
+    if (!item?.artistName) return false;
+    return splitArtistNames(item.artistName).includes(qNorm);
+  };
+
+  const idFirst = idItems[0];
+  const usFirst = usItems[0];
+
+  const idIsTitle = isTitleHit(idFirst);
+  const idIsArtist = isArtistHit(idFirst);
+  const usIsTitle = isTitleHit(usFirst);
+
+  if (idIsTitle || (!idIsArtist && usIsTitle)) {
+    const mergedRaw = [...idItems, ...usItems];
+    const mapped = deduplicateTracks(
+      mergedRaw
+        .map(mapItunesItem)
+        .filter((t): t is MusicTrack => {
+          if (!t) return false;
+          const tNorm = normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''));
+          return tNorm === qNorm || tNorm.includes(qNorm);
+        })
+    );
+    return { mode: 'title', topTitleTracks: mapped.slice(0, 8) };
+  }
+
+  if (idIsArtist || isArtistHit(usFirst)) {
+    return { mode: 'artist', topTitleTracks: [] };
+  }
+
+  return { mode: 'general', topTitleTracks: [] };
+}
+
 export async function searchCatalog(
   query: string,
   signal?: AbortSignal
@@ -858,12 +924,48 @@ export async function searchCatalog(
     return persisted;
   }
 
-  // Run exact official artist lookup, generic song search, and iTunes canonical artist titles in parallel
-  const [resolvedArtist, songSearchRes, itunesArtist] = await Promise.all([
+  // Run intent disambiguation, official artist lookup, generic song search, and iTunes artist lookup in parallel
+  const [intent, resolvedArtist, songSearchRes, itunesArtist] = await Promise.all([
+    detectQueryIntent(clean, signal).catch((): ItunesDisambiguation => ({ mode: 'general', topTitleTracks: [] })),
     resolveExactOfficialArtist(clean, signal),
     searchSaavnTracks(clean, 24, signal).catch(() => [] as MusicTrack[]),
     fetchArtistTopTitlesFromItunes(clean, signal).catch(() => null),
   ]);
+
+  // Title-first mode: e.g. "Tarot", "Nina", "Backburner", "Lover", "December"
+  // Prevents an obscure namesake band from hijacking searches for famous song titles.
+  if (intent.mode === 'title' && intent.topTitleTracks.length > 0) {
+    const resolvedFullFromItunes = await Promise.allSettled(
+      intent.topTitleTracks.slice(0, 6).map(async (itTrack) => {
+        const primaryArtist = itTrack.artist.split(/[,&]/)[0].trim();
+        const full = await fetchExactOfficialTrack(primaryArtist, itTrack.title, signal);
+        return full ?? itTrack;
+      })
+    );
+
+    const primaryResults = resolvedFullFromItunes
+      .map((r) => (r.status === 'fulfilled' ? r.value : null))
+      .filter((t): t is MusicTrack => Boolean(t));
+
+    const qNorm = normalizeText(clean);
+    const matchingSaavnTitle = songSearchRes.filter((t) => {
+      if (isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)) return false;
+      const tNorm = normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''));
+      return tNorm === qNorm || tNorm.includes(qNorm);
+    });
+
+    const combined = deduplicateTracks([...primaryResults, ...matchingSaavnTitle]);
+    if (combined.length > 0) {
+      const result: CatalogSearchResult = {
+        tracks: combined,
+        albums: [],
+        matchedArtistName: null,
+      };
+      searchCache.set(cacheKey, result);
+      writeSearchCache(cacheKey, result);
+      return result;
+    }
+  }
 
   // Prefer verified artist discography when exact artist matched on Saavn
   if (resolvedArtist) {
