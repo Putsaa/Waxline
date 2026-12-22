@@ -453,7 +453,7 @@ export async function fetchArtistDiscography(
 ): Promise<{ tracks: MusicTrack[]; albums: MusicAlbum[]; pageOneTracks: MusicTrack[] }> {
   const host = SAAVN_HOSTS[activeSaavnHostIdx];
   const basePage = host.zeroIndexedPages ? 0 : 1;
-  const pageNums = [basePage, basePage + 1, basePage + 2, basePage + 3];
+  const pageNums = [basePage, basePage + 1, basePage + 2, basePage + 3, basePage + 4];
 
   const pageResponses = await Promise.all(
     pageNums.map((page) =>
@@ -707,7 +707,7 @@ export async function fetchSearchSuggestions(
   if (cached) return cached;
 
   const { data: json } = await fetchSaavnJson<{ data?: { results?: SaavnRawTrack[] } }>(
-    `/search/songs?query=${encodeURIComponent(clean)}&limit=6`,
+    `/search/songs?query=${encodeURIComponent(clean)}&limit=20`,
     signal
   );
   if (!json) return [];

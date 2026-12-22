@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
-import { fetchSearchSuggestions, type MusicTrack } from '../services/musicApi';
+import { searchCatalog, type MusicTrack } from '../services/musicApi';
 import { CloseIcon, SearchIcon, ShuffleIcon } from './Icons';
 
 interface QueueDrawerProps {
@@ -51,6 +51,7 @@ export function QueueDrawer({
 }: QueueDrawerProps) {
   const [query, setQuery] = useState('');
   const [onlineMatches, setOnlineMatches] = useState<MusicTrack[]>([]);
+  const [matchedArtist, setMatchedArtist] = useState<string | null>(null);
   const [searchingOnline, setSearchingOnline] = useState(false);
 
   const [isMobile, setIsMobile] = useState(checkIsMobileSheet);
@@ -69,6 +70,7 @@ export function QueueDrawer({
     if (!open) {
       setQuery('');
       setOnlineMatches([]);
+      setMatchedArtist(null);
       setSheetSnap('default');
       setDragDeltaY(0);
       setIsDragging(false);
@@ -102,23 +104,31 @@ export function QueueDrawer({
     const clean = query.trim();
     if (clean.length < 2) {
       setOnlineMatches([]);
+      setMatchedArtist(null);
       setSearchingOnline(false);
       return;
     }
     const controller = new AbortController();
+    setOnlineMatches([]);
+    setMatchedArtist(null);
     setSearchingOnline(true);
     const timer = window.setTimeout(() => {
-      fetchSearchSuggestions(clean, controller.signal)
-        .then((items) => {
+      searchCatalog(clean, controller.signal)
+        .then((res) => {
           if (!controller.signal.aborted) {
-            setOnlineMatches(items);
+            setOnlineMatches(res.tracks);
+            setMatchedArtist(res.matchedArtistName);
             setSearchingOnline(false);
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) setSearchingOnline(false);
+          if (!controller.signal.aborted) {
+            setOnlineMatches([]);
+            setMatchedArtist(null);
+            setSearchingOnline(false);
+          }
         });
-    }, 280);
+    }, 320);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -472,10 +482,18 @@ export function QueueDrawer({
             </div>
           )}
 
+          {qNorm && searchingOnline && extraOnline.length === 0 && filteredQueue.length > 0 && (
+            <p className="py-3 text-center text-xs font-medium text-[var(--text-muted)]">
+              Loading full catalog...
+            </p>
+          )}
+
           {qNorm && extraOnline.length > 0 && (
             <div>
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-                Play from catalog ({extraOnline.length})
+                {matchedArtist
+                  ? `${matchedArtist} (${extraOnline.length})`
+                  : `Play from catalog (${extraOnline.length})`}
               </p>
               <ul className="space-y-1.5">
                 {extraOnline.map((item) => (
