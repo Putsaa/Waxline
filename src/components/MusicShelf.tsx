@@ -30,7 +30,6 @@ interface MusicShelfProps {
   shelfState: 'loading' | 'ready' | 'error';
   shelfError: string | null;
   activeQueryLabel: string;
-  libraryNotice: { tone: 'ok' | 'error'; message: string } | null;
   onSelectTrack: (track: MusicTrack) => void;
   onToggleSave: (track: MusicTrack) => void;
   onToggleSavedOnly: () => void;
@@ -40,6 +39,7 @@ interface MusicShelfProps {
   onDeletePlaylist: (playlistId: string) => void;
   onToggleTrackInPlaylist: (playlistId: string, track: MusicTrack) => void;
   onMoveTrackInPlaylist: (playlistId: string, trackId: string, direction: 'up' | 'down') => void;
+  onAddAllSavedToPlaylist: (playlistId: string) => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
   onQuickSearch: (term: string) => void;
@@ -67,7 +67,6 @@ export function MusicShelf({
   shelfState,
   shelfError,
   activeQueryLabel,
-  libraryNotice,
   onSelectTrack,
   onToggleSave,
   onToggleSavedOnly,
@@ -77,6 +76,7 @@ export function MusicShelf({
   onDeletePlaylist,
   onToggleTrackInPlaylist,
   onMoveTrackInPlaylist,
+  onAddAllSavedToPlaylist,
   onExportBackup,
   onImportBackup,
   onQuickSearch,
@@ -219,6 +219,12 @@ export function MusicShelf({
     setQuickPlaylistName('');
   };
 
+  const missingSavedCount = activePlaylist
+    ? savedTracks.filter((st) => !activePlaylist.tracks.some((pt) => pt.id === st.id)).length
+    : 0;
+
+  const headerArtTracks = isLibraryView ? rawVisible.slice(0, 4) : [];
+
   return (
     <section
       id="record-shelf"
@@ -236,13 +242,49 @@ export function MusicShelf({
       {/* Editorial Record Crate Header */}
       <div className="mb-6 flex flex-col justify-between gap-6 rounded-3xl bg-[var(--surface)] p-5 sm:p-7 md:flex-row md:items-center">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <img
-            src="/assets/vinyl-crate.jpg"
-            alt="Wooden record crate filled with vinyl sleeves and studio headphones"
-            width={220}
-            height={165}
-            className="h-28 w-36 shrink-0 rounded-2xl object-cover shadow-sm"
-          />
+          {headerArtTracks.length >= 4 ? (
+            <div
+              aria-hidden="true"
+              className="grid h-28 w-28 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-2xl bg-[var(--surface-alt)] shadow-sm sm:h-32 sm:w-32"
+            >
+              {headerArtTracks.map((artTrack) => (
+                <img
+                  key={artTrack.id}
+                  src={artTrack.thumbnailUrl || artTrack.artworkUrl}
+                  alt=""
+                  width={64}
+                  height={64}
+                  onError={(e) => {
+                    if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
+                      e.currentTarget.src = '/assets/midnight-kissa.jpg';
+                    }
+                  }}
+                  className="h-full w-full object-cover"
+                />
+              ))}
+            </div>
+          ) : headerArtTracks.length >= 1 ? (
+            <img
+              src={headerArtTracks[0].artworkUrl || headerArtTracks[0].thumbnailUrl}
+              alt={`${displayHeading} cover art`}
+              width={128}
+              height={128}
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
+                  e.currentTarget.src = '/assets/midnight-kissa.jpg';
+                }
+              }}
+              className="h-28 w-28 shrink-0 rounded-2xl bg-[var(--surface-alt)] object-cover shadow-sm sm:h-32 sm:w-32"
+            />
+          ) : (
+            <img
+              src="/assets/vinyl-crate.jpg"
+              alt="Wooden record crate filled with vinyl sleeves and studio headphones"
+              width={220}
+              height={165}
+              className="h-28 w-36 shrink-0 rounded-2xl object-cover shadow-sm"
+            />
+          )}
           <div>
             <p className="text-xs font-semibold tracking-wider uppercase text-[var(--accent)]">
               {displayEyebrow}
@@ -278,22 +320,23 @@ export function MusicShelf({
               </h2>
             )}
             <p className="mt-1 text-xs text-[var(--text-muted)]">{displaySubtitle}</p>
-            {libraryNotice && (
-              <p
-                role={libraryNotice.tone === 'error' ? 'alert' : 'status'}
-                className={`mt-2 text-xs font-semibold ${
-                  libraryNotice.tone === 'error' ? 'text-[var(--accent)]' : 'text-[var(--text)]'
-                }`}
-              >
-                {libraryNotice.message}
-              </p>
-            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {activePlaylist && !renamingPlaylist && (
             <>
+              {missingSavedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onAddAllSavedToPlaylist(activePlaylist.id)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-ink)] transition hover:opacity-90"
+                >
+                  <PlaylistPlusIcon className="h-3.5 w-3.5" />
+                  <span>Add saved ({missingSavedCount})</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

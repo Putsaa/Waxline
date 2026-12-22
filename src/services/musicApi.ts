@@ -689,6 +689,41 @@ async function fetchArtistTopTitlesFromItunes(
   return titles.length > 0 ? { canonicalName, titles } : null;
 }
 
+const suggestionCache = new Map<string, MusicTrack[]>();
+
+export async function fetchSearchSuggestions(
+  query: string,
+  signal?: AbortSignal
+): Promise<MusicTrack[]> {
+  const clean = query.trim();
+  const key = normalizeText(clean);
+  if (key.length < 2) return [];
+
+  const cached = suggestionCache.get(key);
+  if (cached) return cached;
+
+  const { data: json } = await fetchSaavnJson<{ data?: { results?: SaavnRawTrack[] } }>(
+    `/search/songs?query=${encodeURIComponent(clean)}&limit=6`,
+    signal
+  );
+  if (!json) return [];
+
+  const qLower = clean.toLowerCase();
+  const mapped = (json.data?.results || [])
+    .map(mapSaavnItem)
+    .filter(
+      (t): t is MusicTrack =>
+        Boolean(t) && !isUnofficialNoise(`${t!.title} ${t!.artist} ${t!.album}`, qLower)
+    );
+
+  const ranked = deduplicateTracks(
+    mapped.sort((a, b) => scoreTrackRelevance(b, clean) - scoreTrackRelevance(a, clean))
+  ).slice(0, 5);
+
+  if (ranked.length > 0) suggestionCache.set(key, ranked);
+  return ranked;
+}
+
 export async function searchCatalog(
   query: string,
   signal?: AbortSignal

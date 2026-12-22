@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createTrackFromLocalFile,
+  fetchSearchSuggestions,
   fetchTrackLyrics,
   loadStarterShelf,
   searchCatalog,
@@ -79,6 +80,7 @@ export function App() {
   const [savedTracks, setSavedTracks] = useState<MusicTrack[]>(loadSavedTracks);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>(loadPlaylists);
   const [recentSearches, setRecentSearches] = useState<string[]>(loadRecentSearches);
+  const [searchSuggestions, setSearchSuggestions] = useState<MusicTrack[]>([]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileStageTab, setMobileStageTab] = useState<'deck' | 'lyrics'>('deck');
   const [queueOpen, setQueueOpen] = useState(false);
@@ -127,6 +129,27 @@ export function App() {
   useEffect(() => {
     persistLastTrack(activeTrack);
   }, [activeTrack]);
+
+  useEffect(() => {
+    if (!searchFocused) return;
+    const clean = searchInput.trim();
+    if (clean.length < 2) {
+      setSearchSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchSearchSuggestions(clean, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) setSearchSuggestions(items);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchFocused, searchInput]);
 
   useEffect(() => {
     persistRecentSearches(recentSearches);
@@ -471,6 +494,10 @@ export function App() {
   const handleToggleSave = useCallback((track: MusicTrack) => {
     setSavedTracks((prev) => {
       const exists = prev.some((t) => t.id === track.id);
+      setLibraryNotice({
+        tone: 'ok',
+        message: exists ? `Removed "${track.title}" from Saved.` : `Saved "${track.title}".`,
+      });
       return exists ? prev.filter((t) => t.id !== track.id) : [track, ...prev];
     });
   }, []);
@@ -582,6 +609,12 @@ export function App() {
       prev.map((pl) => {
         if (pl.id !== playlistId) return pl;
         const exists = pl.tracks.some((t) => t.id === track.id);
+        setLibraryNotice({
+          tone: 'ok',
+          message: exists
+            ? `Removed "${track.title}" from "${pl.name}".`
+            : `Added "${track.title}" to "${pl.name}".`,
+        });
         return {
           ...pl,
           tracks: exists ? pl.tracks.filter((t) => t.id !== track.id) : [...pl.tracks, track],
@@ -589,6 +622,28 @@ export function App() {
       })
     );
   }, []);
+
+  const handleAddAllSavedToPlaylist = useCallback(
+    (playlistId: string) => {
+      let addedCount = 0;
+      setPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== playlistId) return pl;
+          const existingIds = new Set(pl.tracks.map((t) => t.id));
+          const toAdd = savedTracks.filter((st) => !existingIds.has(st.id));
+          addedCount = toAdd.length;
+          return toAdd.length > 0 ? { ...pl, tracks: [...pl.tracks, ...toAdd] } : pl;
+        })
+      );
+      if (addedCount > 0) {
+        setLibraryNotice({
+          tone: 'ok',
+          message: `Added ${addedCount} saved track${addedCount === 1 ? '' : 's'} to playlist.`,
+        });
+      }
+    },
+    [savedTracks]
+  );
 
   const handleMoveTrackInPlaylist = useCallback(
     (playlistId: string, trackId: string, direction: 'up' | 'down') => {
@@ -798,7 +853,10 @@ export function App() {
               type="search"
               value={searchInput}
               onFocus={() => setSearchFocused(true)}
-              onChange={(e) => setSearchInput(e.target.value)}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setSearchFocused(true);
+              }}
               placeholder="Search full songs or artists..."
               className="min-h-[38px] min-w-0 flex-1 bg-transparent text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
@@ -809,53 +867,107 @@ export function App() {
               Search
             </button>
 
-            {searchFocused && recentSearches.length > 0 && (
-              <div
-                aria-label="Recent searches"
-                className="absolute inset-x-0 top-full z-50 mt-2 rounded-2xl bg-[var(--bg)] p-2 shadow-xl ring-1 ring-[var(--hairline)]"
-              >
-                <div className="flex items-center justify-between px-2.5 pb-1.5 pt-0.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Recent searches
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRecentSearches([])}
-                    className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--accent)]"
-                  >
-                    Clear
-                  </button>
+            {searchFocused &&
+              (searchInput.trim().length >= 2
+                ? searchSuggestions.length > 0
+                : recentSearches.length > 0) && (
+                <div
+                  aria-label={searchInput.trim().length >= 2 ? 'Search suggestions' : 'Recent searches'}
+                  className="absolute inset-x-0 top-full z-50 mt-2 rounded-2xl bg-[var(--bg)] p-2 shadow-xl ring-1 ring-[var(--hairline)]"
+                >
+                  {searchInput.trim().length >= 2 ? (
+                    <>
+                      <div className="px-2.5 pb-1.5 pt-0.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Quick matches
+                        </span>
+                      </div>
+                      <ul className="space-y-0.5">
+                        {searchSuggestions.map((track) => (
+                          <li key={track.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearchFocused(false);
+                                setRecentSearches((prev) => [
+                                  track.title,
+                                  ...prev.filter((q) => q.toLowerCase() !== track.title.toLowerCase()),
+                                ].slice(0, 6));
+                                handleSelectTrack(track);
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-[var(--surface)]"
+                            >
+                              <img
+                                src={track.thumbnailUrl || track.artworkUrl}
+                                alt=""
+                                width={34}
+                                height={34}
+                                onError={(e) => {
+                                  if (!e.currentTarget.src.endsWith('/assets/midnight-kissa.jpg')) {
+                                    e.currentTarget.src = '/assets/midnight-kissa.jpg';
+                                  }
+                                }}
+                                className="h-8.5 w-8.5 shrink-0 rounded-lg object-cover"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-semibold text-[var(--text)]">
+                                  {track.title}
+                                </span>
+                                <span className="block truncate text-[11px] text-[var(--text-muted)]">
+                                  {track.artist}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between px-2.5 pb-1.5 pt-0.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Recent searches
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRecentSearches([])}
+                          className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--accent)]"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      <ul className="space-y-0.5">
+                        {recentSearches.map((item) => (
+                          <li key={item} className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearchInput(item);
+                                scrollToShelf(true);
+                                void runSearch(item);
+                              }}
+                              className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface)]"
+                            >
+                              <ClockIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                              <span className="truncate">{item}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRecentSearches((prev) => prev.filter((q) => q !== item))
+                              }
+                              aria-label={`Remove ${item} from recent searches`}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                            >
+                              <CloseIcon className="h-3 w-3" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                 </div>
-                <ul className="space-y-0.5">
-                  {recentSearches.map((item) => (
-                    <li key={item} className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchInput(item);
-                          scrollToShelf(true);
-                          void runSearch(item);
-                        }}
-                        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface)]"
-                      >
-                        <ClockIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                        <span className="truncate">{item}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRecentSearches((prev) => prev.filter((q) => q !== item))
-                        }
-                        aria-label={`Remove ${item} from recent searches`}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                      >
-                        <CloseIcon className="h-3 w-3" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+              )}
           </form>
 
           <div className="order-2 flex items-center gap-2 sm:order-3">
@@ -1108,7 +1220,6 @@ export function App() {
           shelfState={shelfState}
           shelfError={shelfError}
           activeQueryLabel={activeQueryLabel}
-          libraryNotice={libraryNotice}
           onSelectTrack={handleSelectTrack}
           onToggleSave={handleToggleSave}
           onToggleSavedOnly={() => {
@@ -1124,6 +1235,7 @@ export function App() {
           onDeletePlaylist={handleDeletePlaylist}
           onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
           onMoveTrackInPlaylist={handleMoveTrackInPlaylist}
+          onAddAllSavedToPlaylist={handleAddAllSavedToPlaylist}
           onExportBackup={handleExportBackup}
           onImportBackup={(file) => void handleImportBackup(file)}
           onQuickSearch={(term) => {
@@ -1184,6 +1296,19 @@ export function App() {
         onToggleSaved={() => activeTrack && handleToggleSave(activeTrack)}
         onTogglePip={() => void handleTogglePip()}
       />
+
+      {libraryNotice && (
+        <div
+          role={libraryNotice.tone === 'error' ? 'alert' : 'status'}
+          className={`fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold shadow-lg transition ${
+            libraryNotice.tone === 'error'
+              ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+              : 'bg-[var(--deck-surface)] text-[var(--deck-ink)]'
+          }`}
+        >
+          {libraryNotice.message}
+        </div>
+      )}
 
       <ShortcutsModal open={shortcutsOpen} onClose={handleCloseShortcuts} />
       <QueueDrawer
