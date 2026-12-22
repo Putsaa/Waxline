@@ -92,6 +92,23 @@
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
+
+  /* Hide native browser blue clear (x) button so only Waxline's custom clear button shows */
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
+  input[type="search"]::-ms-clear,
+  input[type="search"]::-ms-reveal {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
 .tabular-nums {
