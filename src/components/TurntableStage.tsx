@@ -209,20 +209,7 @@ export function TurntableStage({
           ) : null}
         </div>
 
-        {/* Official Visible YouTube Embed when JioSaavn lacks full audio, otherwise Vinyl Turntable */}
-        {ytModeActive ? (
-          <YouTubeStagePlayer
-            candidates={ytCandidates}
-            isPlaying={isPlaying}
-            volume={volume}
-            isMuted={isMuted}
-            seekRequest={ytSeekRequest}
-            onTimeUpdate={onYtTimeUpdate}
-            onPlayingChange={onYtPlayingChange}
-            onEnded={onYtEnded}
-            onExhausted={onYtExhausted}
-          />
-        ) : (
+        {/* Sculptural Vinyl Turntable (ALWAYS visible — Sleeve + Platter + Tonearm) */}
         <div className="relative mx-auto flex w-full max-w-[440px] items-center justify-between py-2 sm:py-3">
           {/* Square Album Sleeve */}
           <AnimatePresence mode="wait">
@@ -331,7 +318,6 @@ export function TurntableStage({
             </motion.svg>
           </div>
         </div>
-        )}
 
         {/* Live Spectrum + Status Row (No divider line) */}
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl bg-black/25 px-3.5 py-2.5">
@@ -568,6 +554,21 @@ export function TurntableStage({
             {isMuted ? 0 : Math.round(volume * 100)}%
           </span>
         </div>
+
+        {/* Compact visible YouTube source monitor tucked below controls when playing full fallback */}
+        {ytModeActive && (
+          <YouTubeStagePlayer
+            candidates={ytCandidates}
+            isPlaying={isPlaying}
+            volume={volume}
+            isMuted={isMuted}
+            seekRequest={ytSeekRequest}
+            onTimeUpdate={onYtTimeUpdate}
+            onPlayingChange={onYtPlayingChange}
+            onEnded={onYtEnded}
+            onExhausted={onYtExhausted}
+          />
+        )}
       </div>
     </div>
   );

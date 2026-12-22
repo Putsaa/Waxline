@@ -276,16 +276,22 @@ export function YouTubeStagePlayer({
   }, [ready]);
 
   return (
-    <div className="my-2 overflow-hidden rounded-2xl bg-black/80 shadow-xl ring-1 ring-white/10">
+    <div className="mt-3 flex flex-col gap-2.5 rounded-2xl bg-black/35 p-2.5 ring-1 ring-white/10 sm:flex-row sm:items-center">
       <div
         ref={hostRef}
-        className="aspect-video w-full [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
+        className="aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-black sm:w-[200px] [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
       />
-      {activeCandidate && (
-        <p className="truncate bg-black/50 px-3 py-1.5 text-[11px] text-[var(--deck-muted)]">
-          Full official stream via YouTube · {activeCandidate.channel || activeCandidate.title}
+      <div className="min-w-0 flex-1 px-1">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+          Full Audio Source
         </p>
-      )}
+        <p className="mt-0.5 truncate text-xs font-semibold text-[var(--deck-ink)]">
+          {activeCandidate?.channel || 'YouTube'}
+        </p>
+        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--deck-muted)]">
+          {activeCandidate?.title || 'Streaming full track via YouTube embed'}
+        </p>
+      </div>
     </div>
   );
 }
