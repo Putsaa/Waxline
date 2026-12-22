@@ -1,4 +1,4 @@
-const CACHE_NAME = 'waxline-shell-v23';
+const CACHE_NAME = 'waxline-shell-v25';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin audio streams, catalog APIs, or lyrics requests
-  if (url.origin !== self.location.origin) return;
+  // Never intercept API endpoints, cross-origin audio streams, catalog APIs, or lyrics requests
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

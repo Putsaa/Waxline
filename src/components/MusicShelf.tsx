@@ -671,7 +671,7 @@ export function MusicShelf({
 
                   <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                   <span className="hidden shrink-0 pr-1 text-xs font-medium text-[var(--text-muted)] tabular-nums sm:inline">
-                    {item.isFullTrack ? formatMinSec(item.fullDurationSec) : '30s'}
+                    {item.fullDurationSec > 0 ? formatMinSec(item.fullDurationSec) : '30s'}
                   </span>
 
                   {/* Reorder up/down inside playlist (when not filtered) */}

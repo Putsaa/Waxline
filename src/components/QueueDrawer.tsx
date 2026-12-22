@@ -434,7 +434,7 @@ export function QueueDrawer({
                   </p>
                 </div>
                 <span className="shrink-0 pr-1 text-xs font-medium text-[var(--text-muted)] tabular-nums">
-                  {currentTrack.isFullTrack ? formatMinSec(currentTrack.fullDurationSec) : '30s'}
+                  {currentTrack.fullDurationSec > 0 ? formatMinSec(currentTrack.fullDurationSec) : '30s'}
                 </span>
               </div>
             </div>
@@ -475,7 +475,7 @@ export function QueueDrawer({
                         </span>
                       </span>
                       <span className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
-                        {item.isFullTrack ? formatMinSec(item.fullDurationSec) : '30s'}
+                        {item.fullDurationSec > 0 ? formatMinSec(item.fullDurationSec) : '30s'}
                       </span>
                     </button>
                   </li>
@@ -525,7 +525,7 @@ export function QueueDrawer({
                         </span>
                       </span>
                       <span className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
-                        {item.isFullTrack ? formatMinSec(item.fullDurationSec) : '30s'}
+                        {item.fullDurationSec > 0 ? formatMinSec(item.fullDurationSec) : '30s'}
                       </span>
                     </button>
                   </li>

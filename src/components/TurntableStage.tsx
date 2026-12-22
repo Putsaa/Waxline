@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MusicTrack } from '../services/musicApi';
+import type { YtMatchCandidate } from '../services/youtubeSearch';
 import type { RepeatMode } from '../utils/userStorage';
 import { musicPlayer } from '../audio/audioPlayer';
+import { MiniVinylSpinner } from './VinylLoader';
+import { YouTubeStagePlayer } from './YouTubeStagePlayer';
 import {
   HeartIcon,
   NextTrackIcon,
@@ -27,6 +30,15 @@ interface TurntableStageProps {
   shuffle: boolean;
   repeatMode: RepeatMode;
   audioError: string | null;
+  ytModeActive: boolean;
+  ytLoading: boolean;
+  ytCandidates: YtMatchCandidate[];
+  ytSeekRequest: { seq: number; sec: number } | null;
+  ytFallbackUrl?: string | null;
+  onYtTimeUpdate: (sec: number, dur: number) => void;
+  onYtPlayingChange: (playing: boolean) => void;
+  onYtEnded: () => void;
+  onYtExhausted: () => void;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
@@ -61,6 +73,15 @@ export function TurntableStage({
   shuffle,
   repeatMode,
   audioError,
+  ytModeActive,
+  ytLoading,
+  ytCandidates,
+  ytSeekRequest,
+  ytFallbackUrl = null,
+  onYtTimeUpdate,
+  onYtPlayingChange,
+  onYtEnded,
+  onYtExhausted,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
@@ -168,6 +189,15 @@ export function TurntableStage({
             <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
               Standby
             </span>
+          ) : ytModeActive ? (
+            <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
+              Full · YouTube
+            </span>
+          ) : ytLoading ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
+              <MiniVinylSpinner className="h-3 w-3" />
+              <span>Loading Full</span>
+            </span>
           ) : !track.isFullTrack ? (
             <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
               30s Preview
@@ -179,7 +209,20 @@ export function TurntableStage({
           ) : null}
         </div>
 
-        {/* Sculptural Vinyl Turntable (Sleeve + Platter + Tonearm) */}
+        {/* Official Visible YouTube Embed when JioSaavn lacks full audio, otherwise Vinyl Turntable */}
+        {ytModeActive ? (
+          <YouTubeStagePlayer
+            candidates={ytCandidates}
+            isPlaying={isPlaying}
+            volume={volume}
+            isMuted={isMuted}
+            seekRequest={ytSeekRequest}
+            onTimeUpdate={onYtTimeUpdate}
+            onPlayingChange={onYtPlayingChange}
+            onEnded={onYtEnded}
+            onExhausted={onYtExhausted}
+          />
+        ) : (
         <div className="relative mx-auto flex w-full max-w-[440px] items-center justify-between py-2 sm:py-3">
           {/* Square Album Sleeve */}
           <AnimatePresence mode="wait">
@@ -288,19 +331,36 @@ export function TurntableStage({
             </motion.svg>
           </div>
         </div>
+        )}
 
         {/* Live Spectrum + Status Row (No divider line) */}
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl bg-black/25 px-3.5 py-2.5">
           <div className="min-w-0">
             <p className="truncate text-xs font-medium text-[var(--deck-ink)]">
-              {isPlaying
-                ? `Spinning at ${rpm === 45 ? '45' : '33 1/3'} RPM`
-                : track
-                  ? track.isFullTrack
-                    ? `Needle parked · Full track (${formatTime(effectiveDuration)})`
-                    : 'Needle parked · 30s catalog preview'
-                  : 'Select a record from the crate'}
+              {ytModeActive
+                ? isPlaying
+                  ? `Full stream · ${formatTime(effectiveDuration)}`
+                  : `Paused · ${formatTime(effectiveDuration)}`
+                : ytLoading
+                  ? 'Finding full official stream...'
+                  : isPlaying
+                    ? `Spinning at ${rpm === 45 ? '45' : '33 1/3'} RPM`
+                    : track
+                      ? track.isFullTrack
+                        ? `Needle parked · Full track (${formatTime(effectiveDuration)})`
+                        : 'Needle parked · 30s fallback preview'
+                      : 'Select a record from the crate'}
             </p>
+            {!ytModeActive && ytFallbackUrl && (
+              <a
+                href={ytFallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+              >
+                Open full track on YouTube
+              </a>
+            )}
           </div>
           <canvas
             ref={canvasRef}
