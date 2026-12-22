@@ -453,7 +453,15 @@ export async function fetchArtistDiscography(
 ): Promise<{ tracks: MusicTrack[]; albums: MusicAlbum[]; pageOneTracks: MusicTrack[] }> {
   const host = SAAVN_HOSTS[activeSaavnHostIdx];
   const basePage = host.zeroIndexedPages ? 0 : 1;
-  const pageNums = [basePage, basePage + 1, basePage + 2, basePage + 3, basePage + 4];
+  const pageNums = [
+    basePage,
+    basePage + 1,
+    basePage + 2,
+    basePage + 3,
+    basePage + 4,
+    basePage + 5,
+    basePage + 6,
+  ];
 
   const pageResponses = await Promise.all(
     pageNums.map((page) =>
@@ -607,9 +615,11 @@ function mapItunesItem(item: ITunesRawTrack): MusicTrack | null {
 export async function searchItunesTracks(
   query: string,
   limit = 10,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  country?: string
 ): Promise<MusicTrack[]> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`;
+  const suffix = country ? `&country=${country}` : '';
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}${suffix}`;
   const data = await fetchJson<{ results?: ITunesRawTrack[] }>(url, signal);
   if (!data) return [];
 
@@ -618,6 +628,46 @@ export async function searchItunesTracks(
     .filter((t): t is MusicTrack => Boolean(t));
 
   return deduplicateTracks(mapped);
+}
+
+async function findSaavnArtistIdByTitles(
+  canonicalName: string,
+  titles: string[],
+  signal?: AbortSignal
+): Promise<string | null> {
+  const targetArtist = normalizeText(canonicalName);
+  const queries = titles.slice(0, 5);
+  const responses = await Promise.allSettled(
+    queries.map((t) =>
+      fetchSaavnJson<{ data?: { results?: SaavnRawTrack[] } }>(
+        `/search/songs?query=${encodeURIComponent(`${canonicalName} ${t}`)}&limit=8`,
+        signal
+      )
+    )
+  );
+
+  for (const res of responses) {
+    if (res.status !== 'fulfilled' || !res.value.data) continue;
+    for (const s of res.value.data.data?.results || []) {
+      const hit = s.artists?.primary?.find(
+        (a) => a.id && a.name && normalizeText(a.name) === targetArtist
+      );
+      if (hit?.id) return hit.id;
+    }
+  }
+  return null;
+}
+
+function hasStrongSongArtistMatch(track: MusicTrack, query: string): boolean {
+  const tokens = normalizeText(query).split(' ').filter((t) => t.length >= 2);
+  if (tokens.length < 2) return false;
+  const titleNorm = normalizeText(track.title);
+  const artistParts = splitArtistNames(track.artist);
+  const hasArtist = artistParts.some((p) => p.length >= 2 && tokens.includes(p));
+  const titleMatched = tokens.some(
+    (tok) => !artistParts.some((p) => p === tok) && titleNorm.includes(tok)
+  );
+  return hasArtist && titleMatched;
 }
 
 async function fetchExactOfficialTrack(
@@ -654,11 +704,11 @@ async function fetchExactOfficialTrack(
 async function fetchArtistTopTitlesFromItunes(
   artistQuery: string,
   signal?: AbortSignal
-): Promise<{ canonicalName: string; titles: string[] } | null> {
+): Promise<{ canonicalName: string; titles: string[]; tracks: MusicTrack[] } | null> {
   const qNorm = normalizeText(artistQuery);
   const fetchStore = async (country?: string) => {
     const suffix = country ? `&country=${country}` : '';
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistQuery)}&entity=song&attribute=artistTerm&limit=25${suffix}`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistQuery)}&entity=song&attribute=artistTerm&limit=50${suffix}`;
     const data = await fetchJson<{ results?: ITunesRawTrack[] }>(url, signal);
     return (data?.results || []).filter(
       (item) =>
@@ -669,17 +719,22 @@ async function fetchArtistTopTitlesFromItunes(
     );
   };
 
-  let matching = await fetchStore();
-  if (matching.length < 3) {
-    const idMatching = await fetchStore('id');
-    if (idMatching.length > matching.length) matching = idMatching;
-  }
+  const [usMatching, idMatching] = await Promise.all([
+    fetchStore(),
+    fetchStore('id'),
+  ]);
+
+  // Prefer the store with more exact matches, and merge both to capture regional & global hits
+  const primaryList = idMatching.length > usMatching.length ? idMatching : usMatching;
+  const secondaryList = idMatching.length > usMatching.length ? usMatching : idMatching;
+  const matching = [...primaryList, ...secondaryList];
 
   if (matching.length === 0) return null;
 
   const canonicalName = matching[0].artistName!.trim();
   const seen = new Set<string>();
   const titles: string[] = [];
+  const tracks: MusicTrack[] = [];
 
   for (const item of matching) {
     const clean = item.trackName!.replace(/\s*\([^)]*\)/g, '').trim();
@@ -687,10 +742,12 @@ async function fetchArtistTopTitlesFromItunes(
     if (!key || seen.has(key)) continue;
     seen.add(key);
     titles.push(clean);
-    if (titles.length >= 12) break;
+    const mapped = mapItunesItem(item);
+    if (mapped) tracks.push(mapped);
+    if (titles.length >= 25) break;
   }
 
-  return titles.length > 0 ? { canonicalName, titles } : null;
+  return titles.length > 0 ? { canonicalName, titles, tracks } : null;
 }
 
 const suggestionCache = new Map<string, MusicTrack[]>();
@@ -766,7 +823,7 @@ export async function searchCatalog(
       splitArtistNames(t.artist).includes(artistNorm)
     );
 
-    // Only fetch extra iTunes top hits NOT already present in pages 0..3 (saves ~60% API calls!)
+    // Fetch extra iTunes top hits NOT already present in pages 0..6
     const foundKeys = new Set(
       [...discography.tracks, ...matchingFromSongSearch].map((t) =>
         normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''))
@@ -777,7 +834,7 @@ export async function searchCatalog(
     if (itunesArtist) {
       const missingTitles = itunesArtist.titles
         .filter((t) => !foundKeys.has(normalizeText(t)))
-        .slice(0, 6);
+        .slice(0, 12);
 
       const resolvedHits = await Promise.allSettled(
         missingTitles.map((t) => fetchExactOfficialTrack(itunesArtist.canonicalName, t, signal))
@@ -818,13 +875,26 @@ export async function searchCatalog(
     const topOverlap = verifiedTopTracks.filter((t) => pageOneKeys.has(buildDedupeKey(t)));
     const remainingTop = verifiedTopTracks.filter((t) => !pageOneKeys.has(buildDedupeKey(t)));
 
-    const combined = deduplicateTracks([
+    const fullCombined = deduplicateTracks([
       ...topOverlap,
       ...pageOneFiltered,
       ...remainingTop,
       ...discTracks,
       ...matchingFromSongSearch.filter(allowTrackLang),
     ]);
+
+    const fullTitleKeys = new Set(
+      fullCombined.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
+    );
+
+    // Append missing flagship tracks from iTunes (clearly labeled 30s) when absent from Saavn
+    const missingPreviews = itunesArtist
+      ? itunesArtist.tracks
+          .filter((t) => !fullTitleKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''))))
+          .slice(0, 10)
+      : [];
+
+    const combined = deduplicateTracks([...fullCombined, ...missingPreviews]);
 
     if (combined.length > 0) {
       const result: CatalogSearchResult = {
@@ -838,23 +908,60 @@ export async function searchCatalog(
     }
   }
 
-  // If iTunes recognized a real artist (like Tulus, Hindia, NIKI, Raisa, Joji)
-  // even when Saavn's top artist search returned a wrong namesake, resolve their real tracks!
+  // If iTunes recognized a real artist (like .Feast, Tulus, Hindia, NIKI, Raisa, Joji)
+  // even when Saavn's top artist search returned a wrong namesake, resolve their real
+  // Saavn artistId + full discography, and honestly include missing flagship tracks as 30s previews.
   if (itunesArtist) {
-    const resolvedHits = await Promise.allSettled(
-      itunesArtist.titles
-        .slice(0, 10)
-        .map((t) => fetchExactOfficialTrack(itunesArtist.canonicalName, t, signal))
-    );
-    const verifiedTracks = deduplicateTracks(
-      resolvedHits
-        .map((r) => (r.status === 'fulfilled' ? r.value : null))
-        .filter((t): t is MusicTrack => Boolean(t))
+    const discoveredId = await findSaavnArtistIdByTitles(
+      itunesArtist.canonicalName,
+      itunesArtist.titles,
+      signal
     );
 
-    if (verifiedTracks.length > 0) {
+    const [discography, resolvedHits] = await Promise.all([
+      discoveredId
+        ? fetchArtistDiscography(discoveredId, itunesArtist.canonicalName, clean, signal)
+        : Promise.resolve({ tracks: [] as MusicTrack[], albums: [], pageOneTracks: [] as MusicTrack[] }),
+      Promise.allSettled(
+        itunesArtist.titles
+          .slice(0, 14)
+          .map((t) => fetchExactOfficialTrack(itunesArtist.canonicalName, t, signal))
+      ),
+    ]);
+
+    const resolvedFull = resolvedHits
+      .map((r) => (r.status === 'fulfilled' ? r.value : null))
+      .filter((t): t is MusicTrack => Boolean(t));
+
+    // Reject foreign namesake songs sharing the same artist ID (e.g. Odia/Russian tracks under "Niki")
+    const knownLangs = new Set(
+      resolvedFull.map((t) => t.genre).filter((g) => g && g !== 'Studio')
+    );
+    const allowTrackLang = (t: MusicTrack) => {
+      if (knownLangs.size === 0 || t.genre === 'Studio') return true;
+      return knownLangs.has(t.genre);
+    };
+
+    const verifiedFullTracks = deduplicateTracks([
+      ...resolvedFull,
+      ...discography.pageOneTracks.filter(allowTrackLang),
+      ...discography.tracks.filter(allowTrackLang),
+    ]);
+
+    const fullKeys = new Set(
+      verifiedFullTracks.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
+    );
+
+    // Include missing top tracks from iTunes (clearly marked 30s) when absent from Saavn
+    const missingPreviews = itunesArtist.tracks
+      .filter((t) => !fullKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, ''))))
+      .slice(0, 10);
+
+    const combined = deduplicateTracks([...verifiedFullTracks, ...missingPreviews]);
+
+    if (combined.length > 0) {
       const result: CatalogSearchResult = {
-        tracks: verifiedTracks,
+        tracks: combined,
         albums: [],
         matchedArtistName: itunesArtist.canonicalName,
       };
@@ -868,6 +975,39 @@ export async function searchCatalog(
   const cleanedSongs = songSearchRes.filter(
     (t) => !isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)
   );
+
+  // If a specific "song + artist" query (like "nina feast") has zero exact full-track match
+  // on Saavn, check iTunes (including ID store) so real songs still appear clearly as 30s previews
+  // instead of unrelated namesake matches like "Feast On Truth | Nina Stone".
+  const hasExactFullMatch = cleanedSongs.some((t) => hasStrongSongArtistMatch(t, clean));
+  if (!hasExactFullMatch && normalizeText(clean).split(' ').filter(Boolean).length >= 2) {
+    const [itunesGlobal, itunesId] = await Promise.all([
+      searchItunesTracks(clean, 8, signal).catch(() => [] as MusicTrack[]),
+      searchItunesTracks(clean, 8, signal, 'id').catch(() => [] as MusicTrack[]),
+    ]);
+    const exactPreviews = deduplicateTracks([...itunesId, ...itunesGlobal]).filter(
+      (t) =>
+        hasStrongSongArtistMatch(t, clean) &&
+        !isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)
+    );
+    if (exactPreviews.length > 0) {
+      // Keep only genuinely relevant tracks instead of flooding with unrelated album noise
+      const queryTokens = normalizeText(clean).split(' ').filter((tok) => tok.length >= 2);
+      const relevantSaavn = cleanedSongs.filter((t) => {
+        const hay = `${normalizeText(t.title)} ${normalizeText(t.artist)}`;
+        return queryTokens.every((tok) => hay.includes(tok));
+      });
+      const combined = deduplicateTracks([...exactPreviews, ...relevantSaavn]);
+      const result: CatalogSearchResult = {
+        tracks: combined,
+        albums: [],
+        matchedArtistName: null,
+      };
+      searchCache.set(cacheKey, result);
+      writeSearchCache(cacheKey, result);
+      return result;
+    }
+  }
 
   if (cleanedSongs.length > 0) {
     const result: CatalogSearchResult = {

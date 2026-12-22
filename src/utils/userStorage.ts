@@ -25,7 +25,7 @@ const KEYS = {
   lastTrack: 'waxline_last_track_v1',
   prefs: 'waxline_prefs_v1',
   recentSearches: 'waxline_recent_searches_v1',
-  searchCache: 'waxline_search_cache_v1',
+  searchCache: 'waxline_search_cache_v2',
   lyricsCache: 'waxline_lyrics_cache_v2',
 } as const;
 
