@@ -1383,6 +1383,17 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
   };
 }
 
+export async function findFullLengthMatch(
+  track: MusicTrack,
+  signal?: AbortSignal
+): Promise<MusicTrack | null> {
+  if (track.isFullTrack) return track;
+  const primaryArtist = track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]?.trim() || track.artist;
+  const cleanTitle = track.title.replace(/\s*\([^)]*\)/g, '').trim() || track.title;
+  const full = await fetchExactOfficialTrack(primaryArtist, cleanTitle, signal).catch(() => null);
+  return full && full.isFullTrack ? full : null;
+}
+
 export async function createTrackFromLocalFile(
   audioFile: File,
   lrcFile?: File | null

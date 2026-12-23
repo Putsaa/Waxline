@@ -3,6 +3,7 @@ import {
   createTrackFromLocalFile,
   fetchSearchSuggestions,
   fetchTrackLyrics,
+  findFullLengthMatch,
   loadStarterShelf,
   searchCatalog,
   type LyricsResult,
@@ -266,7 +267,19 @@ export function App() {
   const startTrackAudio = useCallback(
     async (track: MusicTrack) => {
       setAudioError(null);
-      const ok = await musicPlayer.loadAndPlay(track.audioUrl, {
+      let playable = track;
+
+      // Auto-upgrade any legacy saved/playlist 30s track to its full-length JioSaavn stream
+      if (!track.isFullTrack && track.source === 'itunes') {
+        const upgraded = await findFullLengthMatch(track);
+        if (upgraded) {
+          playable = upgraded;
+          setActiveTrack(upgraded);
+          setDurationSec(upgraded.fullDurationSec);
+        }
+      }
+
+      const ok = await musicPlayer.loadAndPlay(playable.audioUrl, {
         volume,
         muted: isMuted,
         crackle: crackleEnabled,
