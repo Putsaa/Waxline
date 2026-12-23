@@ -18,8 +18,6 @@ import { WaxlineLogo } from './components/WaxlineLogo';
 import { SplashScreen } from './components/SplashScreen';
 import { QueueDrawer } from './components/QueueDrawer';
 import { MiniVinylSpinner } from './components/VinylLoader';
-import { YouTubeStagePlayer } from './components/YouTubeStagePlayer';
-import { lookupYoutubeFallback, type YtMatchCandidate } from './services/youtubeSearch';
 import {
   InstallAppModal,
   detectInstallEnvironment,
@@ -91,12 +89,6 @@ export function App() {
   const [savedOnly, setSavedOnly] = useState(false);
   const [libraryNotice, setLibraryNotice] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [ytCandidates, setYtCandidates] = useState<YtMatchCandidate[]>([]);
-  const [ytLoading, setYtLoading] = useState(false);
-  const [ytFailed, setYtFailed] = useState(false);
-  const [ytFallbackUrl, setYtFallbackUrl] = useState<string | null>(null);
-  const [ytSeekRequest, setYtSeekRequest] = useState<{ seq: number; sec: number } | null>(null);
-  const ytLookupAbortRef = useRef<AbortController | null>(null);
   const searchFormRef = useRef<HTMLFormElement | null>(null);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -225,9 +217,7 @@ export function App() {
       .then((res) => {
         if (signal?.aborted) return;
         setLyrics(res);
-        setSyncOffsetSec(
-          track.source === 'itunes' ? 0 : res.suggestedOffsetSec
-        );
+        setSyncOffsetSec(res.suggestedOffsetSec);
         setLyricsState('ready');
       })
       .catch((err) => {
@@ -273,16 +263,7 @@ export function App() {
     return () => controller.abort();
   }, [activeTrack, loadLyricsForTrack]);
 
-  const ytModeActive = Boolean(activeTrack && !activeTrack.isFullTrack && ytCandidates.length > 0 && !ytFailed);
-
-  // Full-length YouTube streams always start at 0:00, never apply a 30s-preview lyric offset
-  useEffect(() => {
-    if (ytModeActive) {
-      setSyncOffsetSec(0);
-    }
-  }, [ytModeActive]);
-
-  const startNativeAudio = useCallback(
+  const startTrackAudio = useCallback(
     async (track: MusicTrack) => {
       setAudioError(null);
       const ok = await musicPlayer.loadAndPlay(track.audioUrl, {
@@ -306,60 +287,6 @@ export function App() {
       if (ok) setIsPlaying(true);
     },
     [crackleEnabled, isMuted, rpm, volume]
-  );
-
-  const startTrackAudio = useCallback(
-    async (track: MusicTrack) => {
-      if (ytLookupAbortRef.current) {
-        ytLookupAbortRef.current.abort();
-        ytLookupAbortRef.current = null;
-      }
-      setAudioError(null);
-      setYtSeekRequest(null);
-
-      // For tracks absent in full on JioSaavn (source === 'itunes'), automatically resolve the
-      // official full-length YouTube embed instead of cutting off at 30 seconds!
-      if (!track.isFullTrack && track.source === 'itunes') {
-        musicPlayer.pause();
-        setYtCandidates([]);
-        setYtFailed(false);
-        setYtFallbackUrl(null);
-        setYtLoading(true);
-        setIsPlaying(true);
-        const controller = new AbortController();
-        ytLookupAbortRef.current = controller;
-        try {
-          const matches = await lookupYoutubeFallback(
-            track.artist,
-            track.title,
-            track.fullDurationSec,
-            controller.signal
-          );
-          if (controller.signal.aborted) return;
-          setYtLoading(false);
-          if (matches.length > 0) {
-            setYtFallbackUrl(`https://www.youtube.com/watch?v=${matches[0].videoId}`);
-            setYtCandidates(matches);
-            return;
-          }
-          setYtFailed(true);
-          await startNativeAudio(track);
-        } catch (err) {
-          if ((err as Error).name === 'AbortError' || controller.signal.aborted) return;
-          setYtLoading(false);
-          setYtFailed(true);
-          await startNativeAudio(track);
-        }
-        return;
-      }
-
-      setYtCandidates([]);
-      setYtLoading(false);
-      setYtFailed(false);
-      setYtFallbackUrl(null);
-      await startNativeAudio(track);
-    },
-    [startNativeAudio]
   );
 
   const queueTracks = savedOnly
@@ -387,15 +314,9 @@ export function App() {
   const handleTrackEnded = useCallback(() => {
     if (!activeTrack || queueTracks.length === 0) return;
     if (repeatMode === 'one') {
-      if (ytModeActive) {
-        setYtSeekRequest((prev) => ({ seq: (prev?.seq || 0) + 1, sec: 0 }));
-        setCurrentTimeSec(0);
-        setIsPlaying(true);
-      } else {
-        musicPlayer.seek(0);
-        setCurrentTimeSec(0);
-        void startTrackAudio(activeTrack);
-      }
+      musicPlayer.seek(0);
+      setCurrentTimeSec(0);
+      void startTrackAudio(activeTrack);
       return;
     }
     const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
@@ -404,7 +325,7 @@ export function App() {
       return;
     }
     handleNextTrack();
-  }, [activeTrack, handleNextTrack, queueTracks, repeatMode, shuffle, startTrackAudio, ytModeActive]);
+  }, [activeTrack, handleNextTrack, queueTracks, repeatMode, shuffle, startTrackAudio]);
 
   useEffect(() => {
     trackEndedRef.current = handleTrackEnded;
@@ -428,31 +349,20 @@ export function App() {
     void startTrackAudio(prev);
   }, [activeTrack, queueTracks, startTrackAudio]);
 
-  const handleSeek = useCallback(
-    (sec: number) => {
-      if (ytModeActive) {
-        setYtSeekRequest((prev) => ({ seq: (prev?.seq || 0) + 1, sec }));
-      } else {
-        musicPlayer.seek(sec);
-      }
-      setCurrentTimeSec(sec);
-    },
-    [ytModeActive]
-  );
+  const handleSeek = useCallback((sec: number) => {
+    musicPlayer.seek(sec);
+    setCurrentTimeSec(sec);
+  }, []);
 
   const handleTogglePlay = useCallback(() => {
     if (!activeTrack) return;
-    if (ytModeActive) {
-      setIsPlaying((prev) => !prev);
-      return;
-    }
     if (isPlaying) {
       musicPlayer.pause();
       setIsPlaying(false);
     } else {
       void startTrackAudio(activeTrack);
     }
-  }, [activeTrack, isPlaying, startTrackAudio, ytModeActive]);
+  }, [activeTrack, isPlaying, startTrackAudio]);
 
   const handleSelectTrack = useCallback(
     (track: MusicTrack) => {
@@ -1272,9 +1182,6 @@ export function App() {
                 shuffle={shuffle}
                 repeatMode={repeatMode}
                 audioError={audioError}
-                ytModeActive={ytModeActive}
-                ytLoading={ytLoading}
-                ytFallbackUrl={ytFallbackUrl}
                 onTogglePlay={handleTogglePlay}
                 onPrevTrack={handlePrevTrack}
                 onNextTrack={handleNextTrack}
@@ -1298,7 +1205,6 @@ export function App() {
                 lyricsError={lyricsError}
                 currentTimeSec={currentTimeSec}
                 syncOffsetSec={syncOffsetSec}
-                ytModeActive={ytModeActive}
                 pipSupported={pipSupported}
                 pipOpen={pipOpen}
                 onChangeOffset={setSyncOffsetSec}
@@ -1309,30 +1215,6 @@ export function App() {
               />
             </div>
           </div>
-
-          {/* Separate full-length YouTube source bar OUTSIDE the turntable card (card ends cleanly at Gain) */}
-          {ytModeActive && (
-            <YouTubeStagePlayer
-              candidates={ytCandidates}
-              isPlaying={isPlaying}
-              volume={volume}
-              isMuted={isMuted}
-              seekRequest={ytSeekRequest}
-              onTimeUpdate={(sec, dur) => {
-                setCurrentTimeSec(sec);
-                if (dur > 0) setDurationSec(dur);
-              }}
-              onPlayingChange={setIsPlaying}
-              onEnded={() => {
-                setIsPlaying(false);
-                trackEndedRef.current();
-              }}
-              onExhausted={() => {
-                setYtFailed(true);
-                if (activeTrack) void startNativeAudio(activeTrack);
-              }}
-            />
-          )}
         </section>
 
         <MusicShelf

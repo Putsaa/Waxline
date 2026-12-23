@@ -10,7 +10,6 @@ interface LyricsSheetProps {
   lyricsError: string | null;
   currentTimeSec: number;
   syncOffsetSec: number;
-  ytModeActive?: boolean;
   pipSupported: boolean;
   pipOpen: boolean;
   onChangeOffset: (nextOffset: number) => void;
@@ -34,7 +33,6 @@ export function LyricsSheet({
   lyricsError,
   currentTimeSec,
   syncOffsetSec,
-  ytModeActive = false,
   pipSupported,
   pipOpen,
   onChangeOffset,
@@ -118,17 +116,6 @@ export function LyricsSheet({
             <span className="text-xs font-semibold tracking-wider uppercase text-[var(--accent)]">
               {track ? `${track.genre}${track.year ? ` · ${track.year}` : ''}` : 'Listening Room'}
             </span>
-            {track && !track.isFullTrack && (
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                  ytModeActive
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'bg-[var(--bg)]/85 text-[var(--text)]'
-                }`}
-              >
-                {ytModeActive ? 'Full · YouTube' : '30s Preview'}
-              </span>
-            )}
             {track && track.source === 'local' && (
               <span className="rounded-full bg-[var(--bg)]/85 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text)]">
                 Local Audio

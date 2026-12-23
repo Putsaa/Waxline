@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|icons/|covers/|favicon\\.svg|waxline-logo\\.svg|manifest\\.webmanifest|sw\\.js).*)",
+      "source": "/((?!assets/|icons/|covers/|favicon\\.svg|waxline-logo\\.svg|manifest\\.webmanifest|sw\\.js).*)",
       "destination": "/index.html"
     }
   ],

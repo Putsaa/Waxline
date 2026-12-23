@@ -3,7 +3,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MusicTrack } from '../services/musicApi';
 import type { RepeatMode } from '../utils/userStorage';
 import { musicPlayer } from '../audio/audioPlayer';
-import { MiniVinylSpinner } from './VinylLoader';
 import {
   HeartIcon,
   NextTrackIcon,
@@ -28,9 +27,6 @@ interface TurntableStageProps {
   shuffle: boolean;
   repeatMode: RepeatMode;
   audioError: string | null;
-  ytModeActive: boolean;
-  ytLoading: boolean;
-  ytFallbackUrl?: string | null;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
@@ -65,9 +61,6 @@ export function TurntableStage({
   shuffle,
   repeatMode,
   audioError,
-  ytModeActive,
-  ytLoading,
-  ytFallbackUrl = null,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
@@ -174,19 +167,6 @@ export function TurntableStage({
           {!track ? (
             <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
               Standby
-            </span>
-          ) : ytModeActive ? (
-            <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
-              Full · YouTube
-            </span>
-          ) : ytLoading ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
-              <MiniVinylSpinner className="h-3 w-3" />
-              <span>Loading Full</span>
-            </span>
-          ) : !track.isFullTrack ? (
-            <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
-              30s Preview
             </span>
           ) : track.source === 'local' ? (
             <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-bold text-[var(--deck-ink)]">
@@ -309,30 +289,12 @@ export function TurntableStage({
         <div className="mt-4 flex items-center justify-between gap-4 rounded-xl bg-black/25 px-3.5 py-2.5">
           <div className="min-w-0">
             <p className="truncate text-xs font-medium text-[var(--deck-ink)]">
-              {ytModeActive
-                ? isPlaying
-                  ? `Full stream · ${formatTime(effectiveDuration)}`
-                  : `Paused · ${formatTime(effectiveDuration)}`
-                : ytLoading
-                  ? 'Finding full official stream...'
-                  : isPlaying
-                    ? `Spinning at ${rpm === 45 ? '45' : '33 1/3'} RPM`
-                    : track
-                      ? track.isFullTrack
-                        ? `Needle parked · Full track (${formatTime(effectiveDuration)})`
-                        : 'Needle parked · 30s fallback preview'
-                      : 'Select a record from the crate'}
+              {isPlaying
+                ? `Spinning at ${rpm === 45 ? '45' : '33 1/3'} RPM`
+                : track
+                  ? `Needle parked · ${formatTime(effectiveDuration)}`
+                  : 'Select a record from the crate'}
             </p>
-            {!ytModeActive && ytFallbackUrl && (
-              <a
-                href={ytFallbackUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
-              >
-                Open full track on YouTube
-              </a>
-            )}
           </div>
           <canvas
             ref={canvasRef}
@@ -410,7 +372,7 @@ export function TurntableStage({
                 ) : (
                   <>
                     <PlayIcon className="h-4 w-4" />
-                    <span>{track?.isFullTrack ? 'Play Track' : 'Play Preview'}</span>
+                    <span>Play Track</span>
                   </>
                 )}
               </button>
