@@ -369,7 +369,7 @@ export function ShuffleIcon(props: IconProps) {
   );
 }
 
-export function RepeatIcon({ one, ...props }: IconProps & { one?: boolean }) {
+export function RepeatIcon({ one: _one, ...props }: IconProps & { one?: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -385,7 +385,6 @@ export function RepeatIcon({ one, ...props }: IconProps & { one?: boolean }) {
       <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
       <path d="m7 22-4-4 4-4" />
       <path d="M21 13v1a4 4 0 0 1-4 4H3" />
-      {one && <path d="M11 10.5h1v4" strokeWidth={2} />}
     </svg>
   );
 }

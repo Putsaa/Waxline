@@ -350,7 +350,19 @@ export function App() {
   }, []);
 
   const handleCycleRepeat = useCallback(() => {
-    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+    setRepeatMode((prev) => {
+      const next: RepeatMode = prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off';
+      setLibraryNotice({
+        tone: 'ok',
+        message:
+          next === 'one'
+            ? 'Repeat One: loops this song continuously'
+            : next === 'all'
+              ? 'Repeat All: loops the full queue'
+              : 'Repeat Off',
+      });
+      return next;
+    });
   }, []);
 
   const handlePrevTrack = useCallback(() => {

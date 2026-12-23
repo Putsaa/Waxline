@@ -432,13 +432,21 @@ export function TurntableStage({
                       ? 'Repeat All'
                       : 'Repeat Off'
                 }
-                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl transition ${
                   repeatMode !== 'off'
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-white/10 text-[var(--deck-ink)] hover:bg-white/20'
                 }`}
               >
                 <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
+                {repeatMode === 'one' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--deck-ink)] text-[9px] font-extrabold text-[var(--deck-surface)] shadow-xs"
+                  >
+                    1
+                  </span>
+                )}
               </button>
             </div>
 

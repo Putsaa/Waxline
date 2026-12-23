@@ -210,13 +210,21 @@ export function BottomPlayerBar({
                   ? 'Repeat All'
                   : 'Repeat Off'
             }
-            className={`hidden h-10 w-10 items-center justify-center rounded-full transition sm:inline-flex ${
+            className={`relative hidden h-10 w-10 items-center justify-center rounded-full transition sm:inline-flex ${
               repeatMode !== 'off'
                 ? 'bg-white/14 text-[var(--accent)]'
                 : 'text-[var(--deck-muted)] hover:bg-white/10 hover:text-[var(--deck-ink)]'
             }`}
           >
             <RepeatIcon one={repeatMode === 'one'} className="h-4 w-4" />
+            {repeatMode === 'one' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--accent)] text-[8px] font-extrabold text-[var(--accent-ink)]"
+              >
+                1
+              </span>
+            )}
           </button>
 
           <button
