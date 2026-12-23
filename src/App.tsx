@@ -236,6 +236,7 @@ export function App() {
     setActiveQueryLabel('Featured Vinyl Crate');
     loadStarterShelf(controller.signal)
       .then((res) => {
+        if (controller.signal.aborted) return;
         setTracks(res.tracks);
         setMatchedArtistName(res.matchedArtistName);
         setShelfState('ready');

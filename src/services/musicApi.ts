@@ -148,7 +148,6 @@ interface SaavnHostConfig {
 
 const SAAVN_HOSTS: SaavnHostConfig[] = [
   { base: 'https://jiosaavn-api-vercel.vercel.app/api', zeroIndexedPages: true },
-  { base: 'https://jiosaavn-api-privatecvc2.vercel.app', zeroIndexedPages: false },
 ];
 let activeSaavnHostIdx = 0;
 const searchCache = new Map<string, CatalogSearchResult>();
@@ -346,14 +345,39 @@ function scoreTrackRelevance(track: MusicTrack, query: string): number {
   return score;
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+async function fetchJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = 7000
+): Promise<T | null> {
+  const timeoutController = new AbortController();
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, timeoutMs);
+
+  const onCallerAbort = () => timeoutController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      globalThis.clearTimeout(timer);
+      return null;
+    }
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
   try {
-    const res = await fetch(url, { signal });
+    const res = await fetch(url, { signal: timeoutController.signal });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err;
+    if (signal?.aborted) throw err;
+    if (timedOut) return null;
+    if ((err as Error).name === 'AbortError') return null;
     return null;
+  } finally {
+    globalThis.clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onCallerAbort);
   }
 }
 
@@ -1285,90 +1309,87 @@ export async function searchCatalog(
 }
 
 export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSearchResult> {
-  const starterCacheKey = '__waxline_starter_v3__';
+  const starterCacheKey = '__waxline_starter_v4__';
   const cached = readSearchCache(starterCacheKey);
-  if (cached && cached.tracks.length >= 12) {
-    // Lightly rotate artist order on each visit so the home crate feels fresh
+  if (cached && cached.tracks.length >= 8) {
     const mixed = [...cached.tracks].filter((t) => t.isFullTrack).sort(() => Math.random() - 0.5);
-    if (mixed.length >= 12) return { ...cached, tracks: mixed };
+    if (mixed.length >= 8) return { ...cached, tracks: mixed };
   }
 
-  const curated: { artist: string; title: string }[] = [
-    { artist: 'Tulus', title: 'Hati-Hati di Jalan' },
-    { artist: 'Chase Atlantic', title: 'Swim' },
-    { artist: 'Neck Deep', title: 'December' },
-    { artist: 'Laufey', title: 'From The Start' },
-    { artist: 'NIKI', title: 'Every Summertime' },
-    { artist: 'Hindia', title: 'Evaluasi' },
-    { artist: 'Daniel Caesar', title: 'Best Part' },
-    { artist: 'Frank Ocean', title: 'Pink + White' },
-    { artist: 'Arctic Monkeys', title: 'I Wanna Be Yours' },
-    { artist: 'Oasis', title: 'Wonderwall' },
-    { artist: 'Nadhif Basalamah', title: 'Penjaga Hati' },
-    { artist: 'The Weeknd', title: 'Blinding Lights' },
-    { artist: 'Billie Eilish', title: 'BIRDS OF A FEATHER' },
-    { artist: 'Paramore', title: 'Still into You' },
-    { artist: 'My Chemical Romance', title: "I Don't Love You" },
-    { artist: 'Sheila On 7', title: 'Sephia' },
-    { artist: 'Bruno Mars', title: 'Just the Way You Are' },
-    { artist: 'SZA', title: 'Snooze' },
-    { artist: 'Coldplay', title: 'Yellow' },
-    { artist: 'Cigarettes After Sex', title: 'Apocalypse' },
+  // Fast single-wave parallel Spotify-style home crate: tiny limit=8 calls per famous artist,
+  // interleaved 1 track per artist per round so the screen fills in ~1s with diverse artists!
+  const starterArtists = [
+    'Tulus',
+    'NIKI',
+    'Chase Atlantic',
+    'Coldplay',
+    'Arctic Monkeys',
+    'Bruno Mars',
+    'The Weeknd',
+    'Billie Eilish',
+    'Laufey',
+    'Neck Deep',
+    'SZA',
+    'Frank Ocean',
   ];
 
-  // Fetch in gentle batches of 5 so we don't spike rate limits on cold load
-  const collected: MusicTrack[] = [];
-  for (let i = 0; i < curated.length; i += 5) {
-    const chunk = curated.slice(i, i + 5);
-    const settled = await Promise.allSettled(
-      chunk.map((c) => fetchExactOfficialTrack(c.artist, c.title, signal))
-    );
-    for (const res of settled) {
-      if (res.status === 'fulfilled' && res.value && res.value.isFullTrack) {
-        collected.push(res.value);
-      }
+  const artistBatches = await Promise.allSettled(
+    starterArtists.map(async (artist) => {
+      const target = normalizeText(artist);
+      const { data: json } = await fetchSaavnJson<{ data?: { results?: SaavnRawTrack[] } }>(
+        `/search/songs?query=${encodeURIComponent(artist)}&limit=8`,
+        signal
+      );
+      if (!json) return [] as MusicTrack[];
+      return deduplicateTracks(
+        (json.data?.results || [])
+          .map(mapSaavnItem)
+          .filter(
+            (t): t is MusicTrack =>
+              Boolean(t) &&
+              t!.isFullTrack &&
+              splitArtistNames(t!.artist).includes(target) &&
+              !isUnofficialNoise(`${t!.title} ${t!.artist} ${t!.album}`, artist.toLowerCase())
+          )
+      ).slice(0, 2);
+    })
+  );
+
+  const buckets = artistBatches
+    .map((r) => (r.status === 'fulfilled' ? r.value : []))
+    .filter((b) => b.length > 0);
+
+  // Interleave round-robin so consecutive cards always have different artists
+  let diverse: MusicTrack[] = [];
+  for (let round = 0; round < 2; round++) {
+    const roundItems: MusicTrack[] = [];
+    for (const bucket of buckets) {
+      if (bucket[round]) roundItems.push(bucket[round]);
     }
+    roundItems.sort(() => Math.random() - 0.5);
+    diverse.push(...roundItems);
   }
+  diverse = deduplicateTracks(diverse).slice(0, 20);
 
-  // Keep max 1 song per primary artist on the home crate & mix artist order
-  const seenArtists = new Set<string>();
-  let diverse = deduplicateTracks(collected).filter((t) => {
-    const primary = normalizeText(t.artist.split(/[,&]/)[0] || t.artist);
-    if (seenArtists.has(primary)) return false;
-    seenArtists.add(primary);
-    return true;
-  });
-
-  // Top up with popular full-length hits if any curated lookup returned empty
-  if (diverse.length < 12) {
-    const extraBatches = await Promise.allSettled([
-      searchSaavnTracks('english pop hits', 20, signal),
-      searchSaavnTracks('lagu indonesia populer', 15, signal),
-    ]);
-    for (const batch of extraBatches) {
-      if (batch.status !== 'fulfilled') continue;
-      for (const track of batch.value) {
-        if (!track.isFullTrack) continue;
-        if (isUnofficialNoise(`${track.title} ${track.artist} ${track.album}`, '')) continue;
-        const primary = normalizeText(track.artist.split(/[,&]/)[0] || track.artist);
-        if (seenArtists.has(primary)) continue;
-        seenArtists.add(primary);
-        diverse.push(track);
-        if (diverse.length >= 20) break;
-      }
+  // Quick safety net if artist queries returned too few results
+  if (diverse.length < 8) {
+    const extra = await searchSaavnTracks('english pop hits', 20, signal).catch(() => [] as MusicTrack[]);
+    const seenArtists = new Set(
+      diverse.map((t) => normalizeText(t.artist.split(/[,&]/)[0] || t.artist))
+    );
+    for (const track of extra) {
+      if (!track.isFullTrack) continue;
+      if (isUnofficialNoise(`${track.title} ${track.artist} ${track.album}`, '')) continue;
+      const primary = normalizeText(track.artist.split(/[,&]/)[0] || track.artist);
+      if (seenArtists.has(primary)) continue;
+      seenArtists.add(primary);
+      diverse.push(track);
       if (diverse.length >= 20) break;
     }
   }
 
-  diverse = deduplicateTracks(diverse);
-
   if (diverse.length === 0) {
-    const fallback = await searchAudiusTracks('lofi jazz', 10, signal);
-    const fullFallback = fallback.filter((t) => t.isFullTrack);
-    if (fullFallback.length > 0) {
-      return { tracks: fullFallback, albums: [], matchedArtistName: null };
-    }
-    throw new Error('Could not reach the online music catalog right now.');
+    throw new Error('Could not reach the online music catalog right now. Please check your connection and tap Retry.');
   }
 
   const result: CatalogSearchResult = {
@@ -1377,10 +1398,7 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
     matchedArtistName: null,
   };
   writeSearchCache(starterCacheKey, result);
-  return {
-    ...result,
-    tracks: [...diverse].sort(() => Math.random() - 0.5),
-  };
+  return result;
 }
 
 export async function findFullLengthMatch(
