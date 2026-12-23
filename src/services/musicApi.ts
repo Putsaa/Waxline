@@ -1285,12 +1285,12 @@ export async function searchCatalog(
 }
 
 export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSearchResult> {
-  const starterCacheKey = '__waxline_starter_v2__';
+  const starterCacheKey = '__waxline_starter_v3__';
   const cached = readSearchCache(starterCacheKey);
   if (cached && cached.tracks.length >= 12) {
     // Lightly rotate artist order on each visit so the home crate feels fresh
-    const mixed = [...cached.tracks].sort(() => Math.random() - 0.5);
-    return { ...cached, tracks: mixed };
+    const mixed = [...cached.tracks].filter((t) => t.isFullTrack).sort(() => Math.random() - 0.5);
+    if (mixed.length >= 12) return { ...cached, tracks: mixed };
   }
 
   const curated: { artist: string; title: string }[] = [
@@ -1316,27 +1316,57 @@ export async function loadStarterShelf(signal?: AbortSignal): Promise<CatalogSea
     { artist: 'Cigarettes After Sex', title: 'Apocalypse' },
   ];
 
-  const batches = await Promise.allSettled(
-    curated.map((c) => fetchExactOfficialTrack(c.artist, c.title, signal))
-  );
-
-  const collected = batches
-    .map((b) => (b.status === 'fulfilled' ? b.value : null))
-    .filter((t): t is MusicTrack => Boolean(t));
+  // Fetch in gentle batches of 5 so we don't spike rate limits on cold load
+  const collected: MusicTrack[] = [];
+  for (let i = 0; i < curated.length; i += 5) {
+    const chunk = curated.slice(i, i + 5);
+    const settled = await Promise.allSettled(
+      chunk.map((c) => fetchExactOfficialTrack(c.artist, c.title, signal))
+    );
+    for (const res of settled) {
+      if (res.status === 'fulfilled' && res.value && res.value.isFullTrack) {
+        collected.push(res.value);
+      }
+    }
+  }
 
   // Keep max 1 song per primary artist on the home crate & mix artist order
   const seenArtists = new Set<string>();
-  const diverse = deduplicateTracks(collected).filter((t) => {
+  let diverse = deduplicateTracks(collected).filter((t) => {
     const primary = normalizeText(t.artist.split(/[,&]/)[0] || t.artist);
     if (seenArtists.has(primary)) return false;
     seenArtists.add(primary);
     return true;
   });
 
+  // Top up with popular full-length hits if any curated lookup returned empty
+  if (diverse.length < 12) {
+    const extraBatches = await Promise.allSettled([
+      searchSaavnTracks('english pop hits', 20, signal),
+      searchSaavnTracks('lagu indonesia populer', 15, signal),
+    ]);
+    for (const batch of extraBatches) {
+      if (batch.status !== 'fulfilled') continue;
+      for (const track of batch.value) {
+        if (!track.isFullTrack) continue;
+        if (isUnofficialNoise(`${track.title} ${track.artist} ${track.album}`, '')) continue;
+        const primary = normalizeText(track.artist.split(/[,&]/)[0] || track.artist);
+        if (seenArtists.has(primary)) continue;
+        seenArtists.add(primary);
+        diverse.push(track);
+        if (diverse.length >= 20) break;
+      }
+      if (diverse.length >= 20) break;
+    }
+  }
+
+  diverse = deduplicateTracks(diverse);
+
   if (diverse.length === 0) {
     const fallback = await searchAudiusTracks('lofi jazz', 10, signal);
-    if (fallback.length > 0) {
-      return { tracks: fallback, albums: [], matchedArtistName: null };
+    const fullFallback = fallback.filter((t) => t.isFullTrack);
+    if (fullFallback.length > 0) {
+      return { tracks: fullFallback, albums: [], matchedArtistName: null };
     }
     throw new Error('Could not reach the online music catalog right now.');
   }
