@@ -29,6 +29,7 @@ class RealMusicPlayer {
   private volume = 0.78;
   private muted = false;
   private crackleEnabled = false;
+  private loopEnabled = false;
   private rpm: 33 | 45 = 33;
   private callbacks: PlaybackCallbacks | null = null;
 
@@ -177,6 +178,7 @@ class RealMusicPlayer {
       el.playbackRate = this.rpm === 45 ? 1.12 : 1.0;
       el.muted = this.muted;
       el.volume = Math.min(1, Math.max(0, this.volume));
+      el.loop = this.loopEnabled;
 
       await el.play();
       this.updateCrackleOutput(true);
@@ -205,6 +207,13 @@ class RealMusicPlayer {
           ? this.audio.duration
           : 0;
       this.syncMediaPosition(safe, dur, this.audio.playbackRate || 1);
+    }
+  }
+
+  setLoop(loop: boolean) {
+    this.loopEnabled = loop;
+    if (this.audio) {
+      this.audio.loop = loop;
     }
   }
 

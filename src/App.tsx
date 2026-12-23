@@ -114,6 +114,12 @@ export function App() {
     persistPrefs({ theme, volume, isMuted, rpm, crackleEnabled, shuffle, repeatMode });
   }, [crackleEnabled, isMuted, repeatMode, rpm, shuffle, theme, volume]);
 
+  // Keep native HTML5 audio.loop in sync so Repeat One replays the exact same song
+  // seamlessly forever (even on iOS/Android locked screens and empty playlists).
+  useEffect(() => {
+    musicPlayer.setLoop(repeatMode === 'one');
+  }, [repeatMode]);
+
   useEffect(() => {
     if (!libraryNotice) return;
     const t = window.setTimeout(() => setLibraryNotice(null), 4000);
@@ -326,13 +332,14 @@ export function App() {
   }, [activeTrack, queueTracks, shuffle, startTrackAudio]);
 
   const handleTrackEnded = useCallback(() => {
-    if (!activeTrack || queueTracks.length === 0) return;
+    if (!activeTrack) return;
     if (repeatMode === 'one') {
       musicPlayer.seek(0);
       setCurrentTimeSec(0);
       void startTrackAudio(activeTrack);
       return;
     }
+    if (queueTracks.length === 0) return;
     const idx = queueTracks.findIndex((t) => t.id === activeTrack.id);
     if (!shuffle && repeatMode === 'off' && idx === queueTracks.length - 1) {
       setCurrentTimeSec(0);
