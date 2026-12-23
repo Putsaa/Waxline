@@ -25,7 +25,7 @@ const KEYS = {
   lastTrack: 'waxline_last_track_v1',
   prefs: 'waxline_prefs_v1',
   recentSearches: 'waxline_recent_searches_v1',
-  searchCache: 'waxline_search_cache_v8',
+  searchCache: 'waxline_search_cache_v9',
   lyricsCache: 'waxline_lyrics_cache_v2',
 } as const;
 
@@ -103,7 +103,7 @@ export function persistPlaylists(playlists: UserPlaylist[]): void {
 
 export function loadLastTrack(): MusicTrack | null {
   const data = safeGet<MusicTrack>(KEYS.lastTrack);
-  return data && isPersistableTrack(data) ? data : null;
+  return data && isPersistableTrack(data) && data.isFullTrack ? data : null;
 }
 
 export function persistLastTrack(track: MusicTrack | null): void {

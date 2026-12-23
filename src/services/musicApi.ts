@@ -721,18 +721,6 @@ async function findSaavnArtistIdByTitles(
   return null;
 }
 
-function hasStrongSongArtistMatch(track: MusicTrack, query: string): boolean {
-  const tokens = normalizeText(query).split(' ').filter((t) => t.length >= 2);
-  if (tokens.length < 2) return false;
-  const titleNorm = normalizeText(track.title);
-  const artistParts = splitArtistNames(track.artist);
-  const hasArtist = artistParts.some((p) => p.length >= 2 && tokens.includes(p));
-  const titleMatched = tokens.some(
-    (tok) => !artistParts.some((p) => p === tok) && titleNorm.includes(tok)
-  );
-  return hasArtist && titleMatched;
-}
-
 async function fetchExactOfficialTrack(
   artist: string,
   title: string,
@@ -1089,8 +1077,12 @@ export async function searchCatalog(
       return score;
     };
 
+    // Only return FULL-LENGTH tracks (zero 30s previews anywhere in Waxline).
+    // iTunes ranks above are still used strictly as consensus metadata to pick the real #1 hit!
     const ranked = deduplicateTracks(
-      Array.from(mergedMap.values()).sort((a, b) => scoreConsensus(b) - scoreConsensus(a))
+      Array.from(mergedMap.values())
+        .filter((t) => t.isFullTrack)
+        .sort((a, b) => scoreConsensus(b) - scoreConsensus(a))
     );
 
     if (ranked.length > 0) {
@@ -1193,22 +1185,10 @@ export async function searchCatalog(
       ...matchingFromSongSearch.filter(allowTrackLang),
     ]);
 
-    const fullTitleKeys = new Set(
-      fullCombined.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
-    );
-
-    // Append ALL missing official tracks from iTunes (clearly labeled 30s) when absent from Saavn
-    const missingPreviews = itunesArtist
-      ? itunesArtist.tracks.filter(
-          (t) => !fullTitleKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
-        )
-      : [];
-
-    const combined = deduplicateTracks([...fullCombined, ...missingPreviews]);
-
-    if (combined.length > 0) {
+    // Return full-length tracks only (zero 30s previews)
+    if (fullCombined.length > 0) {
       const result: CatalogSearchResult = {
-        tracks: combined,
+        tracks: fullCombined,
         albums: [],
         matchedArtistName: resolvedArtist.name,
       };
@@ -1258,20 +1238,10 @@ export async function searchCatalog(
       ...discography.tracks.filter(allowTrackLang),
     ]);
 
-    const fullKeys = new Set(
-      verifiedFullTracks.map((t) => normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
-    );
-
-    // Include ALL missing official tracks from iTunes (clearly marked 30s) when absent from Saavn
-    const missingPreviews = itunesArtist.tracks.filter(
-      (t) => !fullKeys.has(normalizeText(t.title.replace(/\s*\([^)]*\)/g, '')))
-    );
-
-    const combined = deduplicateTracks([...verifiedFullTracks, ...missingPreviews]);
-
-    if (combined.length > 0) {
+    // Return full-length tracks only (zero 30s previews)
+    if (verifiedFullTracks.length > 0) {
       const result: CatalogSearchResult = {
-        tracks: combined,
+        tracks: verifiedFullTracks,
         albums: [],
         matchedArtistName: itunesArtist.canonicalName,
       };
@@ -1281,43 +1251,10 @@ export async function searchCatalog(
     }
   }
 
-  // Filter out unofficial noise from generic song search results
+  // Filter out unofficial noise and keep full-length tracks only
   const cleanedSongs = songSearchRes.filter(
-    (t) => !isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)
+    (t) => t.isFullTrack && !isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)
   );
-
-  // If a specific "song + artist" query (like "nina feast") has zero exact full-track match
-  // on Saavn, check iTunes (including ID store) so real songs still appear clearly as 30s previews
-  // instead of unrelated namesake matches like "Feast On Truth | Nina Stone".
-  const hasExactFullMatch = cleanedSongs.some((t) => hasStrongSongArtistMatch(t, clean));
-  if (!hasExactFullMatch && normalizeText(clean).split(' ').filter(Boolean).length >= 2) {
-    const [itunesGlobal, itunesId] = await Promise.all([
-      searchItunesTracks(clean, 8, signal).catch(() => [] as MusicTrack[]),
-      searchItunesTracks(clean, 8, signal, 'id').catch(() => [] as MusicTrack[]),
-    ]);
-    const exactPreviews = deduplicateTracks([...itunesId, ...itunesGlobal]).filter(
-      (t) =>
-        hasStrongSongArtistMatch(t, clean) &&
-        !isUnofficialNoise(`${t.title} ${t.artist} ${t.album}`, qLower)
-    );
-    if (exactPreviews.length > 0) {
-      // Keep only genuinely relevant tracks instead of flooding with unrelated album noise
-      const queryTokens = normalizeText(clean).split(' ').filter((tok) => tok.length >= 2);
-      const relevantSaavn = cleanedSongs.filter((t) => {
-        const hay = `${normalizeText(t.title)} ${normalizeText(t.artist)}`;
-        return queryTokens.every((tok) => hay.includes(tok));
-      });
-      const combined = deduplicateTracks([...exactPreviews, ...relevantSaavn]);
-      const result: CatalogSearchResult = {
-        tracks: combined,
-        albums: [],
-        matchedArtistName: null,
-      };
-      searchCache.set(cacheKey, result);
-      writeSearchCache(cacheKey, result);
-      return result;
-    }
-  }
 
   if (cleanedSongs.length > 0) {
     const result: CatalogSearchResult = {
@@ -1330,20 +1267,11 @@ export async function searchCatalog(
     return result;
   }
 
-  // Only fall back to Audius / iTunes when the primary official catalog has zero matches
+  // Only fall back to full-length Audius tracks when the primary catalog has zero matches
   const audiusFallback = await searchAudiusTracks(clean, 10, signal);
   if (audiusFallback.length > 0) {
     return {
-      tracks: audiusFallback,
-      albums: [],
-      matchedArtistName: null,
-    };
-  }
-
-  const itunesFallback = await searchItunesTracks(clean, 10, signal);
-  if (itunesFallback.length > 0) {
-    return {
-      tracks: itunesFallback,
+      tracks: audiusFallback.filter((t) => t.isFullTrack),
       albums: [],
       matchedArtistName: null,
     };
