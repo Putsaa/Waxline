@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { MusicTrack } from '../services/musicApi';
-import type { YtMatchCandidate } from '../services/youtubeSearch';
 import type { RepeatMode } from '../utils/userStorage';
 import { musicPlayer } from '../audio/audioPlayer';
 import { MiniVinylSpinner } from './VinylLoader';
-import { YouTubeStagePlayer } from './YouTubeStagePlayer';
 import {
   HeartIcon,
   NextTrackIcon,
@@ -32,13 +30,7 @@ interface TurntableStageProps {
   audioError: string | null;
   ytModeActive: boolean;
   ytLoading: boolean;
-  ytCandidates: YtMatchCandidate[];
-  ytSeekRequest: { seq: number; sec: number } | null;
   ytFallbackUrl?: string | null;
-  onYtTimeUpdate: (sec: number, dur: number) => void;
-  onYtPlayingChange: (playing: boolean) => void;
-  onYtEnded: () => void;
-  onYtExhausted: () => void;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
@@ -75,13 +67,7 @@ export function TurntableStage({
   audioError,
   ytModeActive,
   ytLoading,
-  ytCandidates,
-  ytSeekRequest,
   ytFallbackUrl = null,
-  onYtTimeUpdate,
-  onYtPlayingChange,
-  onYtEnded,
-  onYtExhausted,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
@@ -554,21 +540,6 @@ export function TurntableStage({
             {isMuted ? 0 : Math.round(volume * 100)}%
           </span>
         </div>
-
-        {/* Compact visible YouTube source monitor tucked below controls when playing full fallback */}
-        {ytModeActive && (
-          <YouTubeStagePlayer
-            candidates={ytCandidates}
-            isPlaying={isPlaying}
-            volume={volume}
-            isMuted={isMuted}
-            seekRequest={ytSeekRequest}
-            onTimeUpdate={onYtTimeUpdate}
-            onPlayingChange={onYtPlayingChange}
-            onEnded={onYtEnded}
-            onExhausted={onYtExhausted}
-          />
-        )}
       </div>
     </div>
   );

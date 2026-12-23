@@ -276,20 +276,23 @@ export function YouTubeStagePlayer({
   }, [ready]);
 
   return (
-    <div className="mt-3 flex flex-col gap-2.5 rounded-2xl bg-black/35 p-2.5 ring-1 ring-white/10 sm:flex-row sm:items-center">
+    <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-[var(--surface)]/80 p-3.5 sm:flex-row sm:items-center sm:gap-4 sm:p-4">
       <div
         ref={hostRef}
-        className="aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-black sm:w-[200px] [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
+        className="aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-black sm:w-[212px] [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
       />
-      <div className="min-w-0 flex-1 px-1">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-          Full Audio Source
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+          Full-Length Audio Source
         </p>
-        <p className="mt-0.5 truncate text-xs font-semibold text-[var(--deck-ink)]">
+        <p className="mt-1 truncate text-sm font-semibold text-[var(--text)]">
           {activeCandidate?.channel || 'YouTube'}
         </p>
-        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--deck-muted)]">
+        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-muted)]">
           {activeCandidate?.title || 'Streaming full track via YouTube embed'}
+        </p>
+        <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+          Played in full via official YouTube embed while the direct audio catalog does not carry this release.
         </p>
       </div>
     </div>

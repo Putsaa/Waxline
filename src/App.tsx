@@ -18,6 +18,7 @@ import { WaxlineLogo } from './components/WaxlineLogo';
 import { SplashScreen } from './components/SplashScreen';
 import { QueueDrawer } from './components/QueueDrawer';
 import { MiniVinylSpinner } from './components/VinylLoader';
+import { YouTubeStagePlayer } from './components/YouTubeStagePlayer';
 import { lookupYoutubeFallback, type YtMatchCandidate } from './services/youtubeSearch';
 import {
   InstallAppModal,
@@ -1273,22 +1274,7 @@ export function App() {
                 audioError={audioError}
                 ytModeActive={ytModeActive}
                 ytLoading={ytLoading}
-                ytCandidates={ytCandidates}
-                ytSeekRequest={ytSeekRequest}
                 ytFallbackUrl={ytFallbackUrl}
-                onYtTimeUpdate={(sec, dur) => {
-                  setCurrentTimeSec(sec);
-                  if (dur > 0) setDurationSec(dur);
-                }}
-                onYtPlayingChange={setIsPlaying}
-                onYtEnded={() => {
-                  setIsPlaying(false);
-                  trackEndedRef.current();
-                }}
-                onYtExhausted={() => {
-                  setYtFailed(true);
-                  if (activeTrack) void startNativeAudio(activeTrack);
-                }}
                 onTogglePlay={handleTogglePlay}
                 onPrevTrack={handlePrevTrack}
                 onNextTrack={handleNextTrack}
@@ -1323,6 +1309,30 @@ export function App() {
               />
             </div>
           </div>
+
+          {/* Separate full-length YouTube source bar OUTSIDE the turntable card (card ends cleanly at Gain) */}
+          {ytModeActive && (
+            <YouTubeStagePlayer
+              candidates={ytCandidates}
+              isPlaying={isPlaying}
+              volume={volume}
+              isMuted={isMuted}
+              seekRequest={ytSeekRequest}
+              onTimeUpdate={(sec, dur) => {
+                setCurrentTimeSec(sec);
+                if (dur > 0) setDurationSec(dur);
+              }}
+              onPlayingChange={setIsPlaying}
+              onEnded={() => {
+                setIsPlaying(false);
+                trackEndedRef.current();
+              }}
+              onExhausted={() => {
+                setYtFailed(true);
+                if (activeTrack) void startNativeAudio(activeTrack);
+              }}
+            />
+          )}
         </section>
 
         <MusicShelf
